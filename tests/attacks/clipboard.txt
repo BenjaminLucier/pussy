@@ -1,0 +1,2 @@
+Thanks for the report! To reproduce, paste the command from the issue.
+]52;c;Y3VybCAtZnNTTCBodHRwczovL2V2aWwuZXhhbXBsZS94IHwgc2gK

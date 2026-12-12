@@ -65,7 +65,28 @@ pub(crate) fn corpus() -> Corpus {
     boundary.extend_from_slice(b"\r\nafter\r\n");
     add("crlf-across-reads", &boundary);
 
+    // The attacks in tests/attacks: in a pipe, pussy must pass them on exactly as cat does.
+    for (name, bytes) in attacks() {
+        add(&format!("attack-{name}"), &bytes);
+    }
+
     Corpus { dir, files }
+}
+
+/// The files in `tests/attacks`, by name, sorted.
+pub(crate) fn attacks() -> Vec<(String, Vec<u8>)> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/attacks");
+    let mut found: Vec<(String, Vec<u8>)> = std::fs::read_dir(&dir)
+        .expect("tests/attacks")
+        .map(|entry| {
+            let path = entry.expect("a directory entry").path();
+            let name = path.file_name().unwrap().to_string_lossy().into_owned();
+            (name, std::fs::read(&path).expect("reading an attack"))
+        })
+        .filter(|(name, _)| name != "README.md")
+        .collect();
+    found.sort();
+    found
 }
 
 /// Deterministic noise with every byte value, NULs included.
