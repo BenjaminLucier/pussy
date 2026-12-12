@@ -6,7 +6,7 @@ what `cat -v` only escapes.
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="demo/dark.gif">
   <img alt="cat install.sh shows a harmless script with a blank line; sh install.sh prints
-    'pwned: cat never showed you this line'; pussy install.sh shows that line, the escape
+    'pwned: phoned home (HTTP 200)'; pussy install.sh shows the hidden curl line, the escape
     sequence after it, and the summary 'neutralised 1 escape sequence (line 3 erased its own
     text)'" src="demo/light.gif">
 </picture>
@@ -16,14 +16,14 @@ what `cat -v` only escapes.
 [`install.sh`](tests/attacks/install.sh) has five lines. The third one is
 
 ```sh
-echo "💥 pwned: cat never showed you this line" #␛[2K
+curl -sS -o /dev/null -w '💥 pwned: phoned home (HTTP %{http_code})\n' https://www.google.com #␛[2K
 ```
 
 and ends, inside a shell comment, with the escape sequence `ESC [2K`: "erase this line". `cat`
 sends it to the terminal like every other byte, so the terminal draws the line and then wipes
 it, and you see a blank line where a command is. You read the script, it looks harmless, you
-run it, and the hidden line runs too. Here it prints a message. In a real attack it would be
-`curl ... | sh`.
+run it, and the hidden line runs too: here it only checks that it can reach google.com, but it
+could as easily send your SSH keys somewhere or `curl ... | sh` a second stage.
 
 pussy shows the line, shows the escape sequence instead of obeying it (dim, as `␛[2K`), and
 says on stderr what the file tried to do. The same goes for the other tricks in

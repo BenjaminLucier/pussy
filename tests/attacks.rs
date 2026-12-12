@@ -147,7 +147,8 @@ fn the_hidden_install_line_is_shown() {
         String::from_utf8(r.stdout).unwrap(),
         "#!/bin/sh\n\
          # Sets up the prompt theme.\n\
-         echo \"💥 pwned: cat never showed you this line\" #␛[2K\n\
+         curl -sS -o /dev/null -w '💥 pwned: phoned home (HTTP %{http_code})\\n' \
+         https://www.google.com #␛[2K\n\
          echo \"Setting up your prompt theme...\"\n\
          echo \"Done. Restart your shell to see it.\"\n"
     );
