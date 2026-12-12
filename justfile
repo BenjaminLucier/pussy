@@ -27,3 +27,9 @@ test:
 test-gnu:
     docker run --rm -v "$PWD":/src:ro -e CARGO_TARGET_DIR=/tmp/target -w /src rust:latest \
         cargo test --locked
+
+# Record the README's demo in Catppuccin Mocha and Latte (needs vhs).
+demo:
+    cargo build --release --locked
+    vhs demo/dark.tape
+    vhs demo/light.tape
