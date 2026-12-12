@@ -24,8 +24,9 @@ just check                       # everything CI checks
 ```
 
 The byte-for-byte tests compare pussy with the system's cat over a fixture corpus
-(`tests/common/mod.rs`). With GNU cat (`gcat` from Homebrew's `coreutils`, or `cat` on Linux)
-they cover every flag and several files at once; with BSD cat, only the flags it shares.
+(`tests/common/mod.rs`) and the attacks in `tests/attacks`. With GNU cat (`gcat` from Homebrew's
+`coreutils`, `gnucat` on Ubuntu 26.04, or `cat` on other Linux) they cover every flag and several
+files at once; with BSD cat, only the flags it shares.
 `just test-gnu` runs them in a Linux container against GNU cat.
 
 A new trick to catch goes in `src/sanitize.rs`, with a test in `src/sanitize/tests.rs` that

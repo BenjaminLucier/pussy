@@ -28,7 +28,8 @@ pub(crate) fn corpus() -> Corpus {
     add("tabs", b"\ta\tb\t\n\t\n");
     add("cr-at-end", b"a\r");
     add("lone-cr", b"progress 10%\rprogress 100%\n");
-    add("nul", b"a\0b\n");
+    // Not "nul": that is a device name on Windows.
+    add("nul-byte", b"a\0b\n");
     add(
         "escapes",
         b"\x1b[31mred\x1b[0m\n\x1b]0;title\x07\n\x1b[1A\x1b[2K\n",

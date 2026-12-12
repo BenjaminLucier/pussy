@@ -1,7 +1,7 @@
 //! Piped output is byte for byte what the system's cat writes, over the fixture corpus.
 //!
-//! The reference is GNU cat when available (`gcat` from Homebrew's coreutils, or `cat` on
-//! Linux), which covers every flag and multi-file state. Otherwise it is BSD cat (macOS),
+//! The reference is GNU cat when available (`gcat` from Homebrew's coreutils, `gnucat` on
+//! Ubuntu 26.04, or `cat`), which covers every flag and multi-file state. Otherwise it is BSD cat (macOS),
 //! compared on the flags the two share, one file at a time (BSD numbers each file from 1).
 
 mod common;
@@ -25,10 +25,12 @@ fn reference() -> Option<Reference> {
             .output()
             .is_ok_and(|o| String::from_utf8_lossy(&o.stdout).contains("GNU coreutils"))
     };
-    if is_gnu("gcat") {
-        Some(Reference::Gnu("gcat".into()))
-    } else if is_gnu("cat") {
-        Some(Reference::Gnu("cat".into()))
+    // Homebrew calls GNU cat `gcat`; Ubuntu 26.04, whose `cat` is uutils, calls it `gnucat`.
+    if let Some(gnu) = ["gcat", "gnucat", "cat"]
+        .into_iter()
+        .find(|cmd| is_gnu(cmd))
+    {
+        Some(Reference::Gnu(gnu.into()))
     } else if cfg!(unix) {
         Some(Reference::Bsd("/bin/cat".into()))
     } else {
