@@ -63,9 +63,12 @@ fn details(found: &[&Finding]) -> String {
         parts.push(format!("{} more", texts.len() - MAX_NOTES));
     }
 
+    // Plain line numbers, leaving out lines a note already names (an OSC 8 link's closing
+    // sequence is on the line that opened it).
+    let has_note = |line: u64| found.iter().any(|f| f.line == line && !f.notes.is_empty());
     let mut lines: Vec<u64> = found
         .iter()
-        .filter(|f| f.notes.is_empty())
+        .filter(|f| f.notes.is_empty() && !has_note(f.line))
         .map(|f| f.line)
         .collect();
     lines.sort_unstable();
@@ -151,6 +154,25 @@ mod tests {
             .map(|&l| finding(Group::SoftHyphen, l, &[]))
             .collect();
         assert_eq!(describe(&found).unwrap(), "2 soft hyphens (lines 4 and 7)");
+    }
+
+    #[test]
+    fn a_line_with_a_note_is_not_listed_again() {
+        let found = [
+            finding(
+                Group::Escape,
+                1,
+                &[(
+                    Weight::Notable,
+                    "line 1 has a hidden link to https://evil.example",
+                )],
+            ),
+            finding(Group::Escape, 1, &[]),
+        ];
+        assert_eq!(
+            describe(&found).unwrap(),
+            "2 escape sequences (line 1 has a hidden link to https://evil.example)"
+        );
     }
 
     #[test]
