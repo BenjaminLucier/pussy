@@ -1,0 +1,50 @@
+# release-plz: https://release-plz.dev/docs/config Opens the release PR and publishes releases; see
+# CONTRIBUTING.md ("Releasing") and .github/workflows/release.yml.
+
+[workspace]
+changelog_update = true
+# Only feat/fix/perf commits (including `feat!:`) trigger a release PR, so docs, ci and chore
+# changes (even to packaged files like the README) don't.
+release_commits = "^(feat|fix|perf)[(!:]"
+# The binaries are uploaded after release-plz creates the release, and immutable releases lock a
+# published release's assets, so it starts as a draft and the workflow publishes it once every
+# archive is up.
+git_release_draft = true
+# How long to wait for a published crate to appear in the crates.io index.
+publish_timeout = "10m"
+
+[changelog]
+header = """
+# Changelog
+
+All notable changes to this project are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+"""
+body = """
+## [{{ version | trim_start_matches(pat="v") }}]\
+{%- if release_link %}({{ release_link }}){% endif %} - {{ timestamp | date(format="%Y-%m-%d") }}
+{% for group, commits in commits | group_by(attribute="group") %}
+### {{ group | striptags | trim }}
+{% for commit in commits %}
+- {% if commit.breaking %}**Breaking:** {% endif %}{{ commit.message | split(pat="\n") | first | upper_first | trim }}\
+{% endfor %}
+{% endfor %}\n
+"""
+trim = true
+protect_breaking_commits = true
+sort_commits = "oldest"
+# Groups appear in the order of their numeric prefix, which is hidden.
+commit_parsers = [
+    { message = "^feat", group = "<!-- 0 -->Added" },
+    { message = "^fix", group = "<!-- 1 -->Fixed" },
+    { message = "^perf", group = "<!-- 2 -->Performance" },
+    { message = "^refactor", group = "<!-- 3 -->Changed" },
+    { message = "^docs", group = "<!-- 4 -->Documentation" },
+    { message = "^chore\\(deps\\)", skip = true },
+    { message = "^(ci|chore|test|build|style)", skip = true },
+    { message = ".*", skip = true },
+]
