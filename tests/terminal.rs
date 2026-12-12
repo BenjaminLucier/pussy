@@ -215,10 +215,10 @@ fn check_exits_1_when_anything_is_found() {
     let r = run(PIPE, &["--check"], &[&good, &bad]);
     assert_eq!(r.code, 1);
     assert_eq!(r.stdout, "");
-    let bad_name = bad.display().to_string();
+    // Windows paths have backslashes, so the name is quoted there; only its end is certain.
     assert!(
-        r.stderr
-            .starts_with(&format!("pussy: {bad_name}: found 2 escape sequences")),
+        r.stderr.starts_with("pussy: ") && r.stderr.contains("bad: found 2 escape sequences")
+            || r.stderr.contains("bad': found 2 escape sequences"),
         "{}",
         r.stderr
     );
@@ -231,6 +231,9 @@ fn check_exits_1_when_anything_is_found() {
     assert_eq!(r.code, 2);
 }
 
+// The check compares device and inode numbers, which only Unix has; elsewhere `pussy f >> f`
+// would append to its own input for ever.
+#[cfg(unix)]
 #[test]
 fn input_file_is_output_file() {
     let dir = tempfile::tempdir().unwrap();

@@ -181,7 +181,7 @@ pub fn run(args: &Args, env: &Env, stdout: &mut impl Write, stderr: &mut impl Wr
         let mut input = match Input::open(name) {
             Ok(input) => input,
             Err(e) => {
-                let _ = writeln!(stderr, "pussy: {shown}: {}", describe_io(&e));
+                let _ = writeln!(stderr, "pussy: {shown}: {}", describe_open(name, &e));
                 failed = true;
                 continue;
             }
@@ -380,7 +380,25 @@ fn write_failure(e: &io::Error, stderr: &mut impl Write) -> u8 {
 }
 
 /// An I/O error as cat words it: the system's message without Rust's " (os error N)".
+/// Like [`describe_io`], but says "Is a directory" for a directory on Windows too, where opening
+/// one fails with "Access is denied".
+fn describe_open(name: &OsStr, e: &io::Error) -> String {
+    if e.kind() == io::ErrorKind::PermissionDenied && std::path::Path::new(name).is_dir() {
+        "Is a directory".to_owned()
+    } else {
+        describe_io(e)
+    }
+}
+
+/// An I/O error as cat words it: GNU's text for the common kinds, so messages read the same on
+/// every platform, and otherwise the system's text without Rust's " (os error N)".
 fn describe_io(e: &io::Error) -> String {
+    match e.kind() {
+        io::ErrorKind::NotFound => return "No such file or directory".to_owned(),
+        io::ErrorKind::PermissionDenied => return "Permission denied".to_owned(),
+        io::ErrorKind::IsADirectory => return "Is a directory".to_owned(),
+        _ => {}
+    }
     let text = e.to_string();
     match text.rfind(" (os error ") {
         Some(i) if text.ends_with(')') => text[..i].to_owned(),
@@ -414,6 +432,21 @@ mod tests {
     fn io_errors_lose_the_os_error_suffix() {
         let e = io::Error::from_raw_os_error(2);
         assert!(!describe_io(&e).contains("os error"), "{}", describe_io(&e));
+    }
+
+    #[test]
+    fn common_errors_read_like_gnu_on_every_platform() {
+        let kinds = [
+            (io::ErrorKind::NotFound, "No such file or directory"),
+            (io::ErrorKind::PermissionDenied, "Permission denied"),
+            (io::ErrorKind::IsADirectory, "Is a directory"),
+        ];
+        for (kind, text) in kinds {
+            assert_eq!(describe_io(&io::Error::from(kind)), text);
+        }
+        let dir = std::env::temp_dir();
+        let denied = io::Error::from(io::ErrorKind::PermissionDenied);
+        assert_eq!(describe_open(dir.as_os_str(), &denied), "Is a directory");
     }
 
     #[test]
