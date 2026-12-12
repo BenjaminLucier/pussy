@@ -1,8 +1,7 @@
 # Security policy
 
-## Supported versions
-
-Only the latest release receives security fixes.
+pussy is an unmaintained hobby project, not a security product. There are no releases and no
+supported versions: `main` is all there is, and nothing here promises a fix.
 
 ## Reporting a vulnerability
 
@@ -11,13 +10,12 @@ Please report vulnerabilities privately through GitHub:
 If you can't use GitHub, email benjaminlucier@gmail.com instead. Please don't open a public
 issue or PR for a suspected vulnerability.
 
-You can expect an acknowledgement within 3 working days. Fixes are coordinated
-with you, and details are disclosed publicly once a fixed release is available,
-or after 90 days at the latest.
+Reports are read when there is time, with no promised response or fix. If you hear nothing
+within 30 days, feel free to disclose publicly.
 
 ## Scope
 
-In scope: the code in this repository, in particular
+What would count as a vulnerability, if it is ever fixed:
 
 - **A trick that gets through.** Anything in a file that acts on the terminal, or deceives
   the reader, when pussy prints it to a terminal without `--trust`: an escape sequence,
@@ -39,6 +37,5 @@ Out of scope:
 
 ## Safe harbour
 
-Good-faith research that follows this policy, avoids accessing other people's
-data, and gives us reasonable time to fix issues will not be pursued by the
-maintainers.
+Good-faith research that follows this policy and avoids accessing other people's data will not
+be pursued by the maintainer.

@@ -1,6 +1,8 @@
 # Contributing
 
-Thanks for helping out! Bug reports, ideas and pull requests are welcome.
+Thanks for looking! pussy is a fun project that isn't actively maintained, so issues and pull
+requests may sit unanswered for a long time, or for good. Forking is the surest way to get a
+change in. If you do send one, the notes below say how the project is built and checked.
 
 ## Before you start
 
@@ -63,7 +65,8 @@ checks that it is a Conventional Commit.
 
 ## Releasing
 
-For the maintainer. Versions follow [Semantic Versioning](https://semver.org), and releases
+Not in use: pussy isn't published, and the release workflow fails until crates.io trusted
+publishing is set up. Kept for the record. Versions follow [Semantic Versioning](https://semver.org), and releases
 are automated with [release-plz](https://release-plz.dev) from the commit messages on `main`.
 
 1. Each push to `main` that includes a `feat`, `fix` or `perf` commit opens or updates a

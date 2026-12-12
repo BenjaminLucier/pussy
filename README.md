@@ -3,6 +3,14 @@
 A drop-in `cat` that shows you what a file really contains: exact in a pipe, careful on a
 terminal, and it explains what `cat -v` only escapes.
 
+> [!WARNING]
+> **A fun project, not a security tool.** pussy is a weekend experiment with a joke name. It
+> isn't maintained, it isn't on crates.io, and nobody has audited it: there are no releases, no
+> support and no promise that it catches everything. Read it, fork it, or use it as a curiosity,
+> but don't rely on it to protect you. For something maintained, `bat --sanitize=always` covers
+> much of the same ground, and plain `less` (without `-R`) shows escape sequences instead of
+> obeying them.
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="demo/dark.gif">
   <img alt="cat install.sh shows a harmless script with a blank line; sh install.sh prints
@@ -61,12 +69,11 @@ $ pussy install.sh | sha256sum      # the same as cat install.sh | sha256sum
 
 ## Install
 
-```sh
-cargo install pussy
-```
+It isn't on crates.io and isn't planned to be. Build it from a clone, with Rust 1.88 or later:
 
-pussy is not on crates.io yet; until it is, build it from a clone with `cargo install --path .`.
-It needs Rust 1.88 or later.
+```sh
+cargo install --path .
+```
 
 ## Usage
 
@@ -234,6 +241,9 @@ flagged although they rarely do harm, because the rule is "tab, newline and CRLF
 
 ## Compared with
 
+How the defaults compare, not a recommendation: the other tools here are maintained and pussy
+isn't.
+
 | | Terminal output safe by default | Explains what it found | Exact cat in a pipe | Tag characters, U+2060, U+00AD |
 |---|---|---|---|---|
 | GNU / BSD `cat` | No | No | Yes | Passed through |
@@ -259,7 +269,8 @@ flagged although they rarely do harm, because the rule is "tab, newline and CRLF
 
 ## The name
 
-It's a cat, and it's cautious. It will look at what you hand it before it touches it.
+It's a cat, and it's cautious. It will look at what you hand it before it touches it. It's
+also a joke, which is the other reason this is a toy and not a product.
 
 ## License
 
