@@ -1,0 +1,275 @@
+//! What pussy does when standard output is a terminal, through the library's `run` with a
+//! pretend terminal, and its own flags (`--trust`, `--clean`, `--check`, `--force`, `--quiet`).
+
+mod common;
+
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use clap::Parser as _;
+use pussy::{Args, Env};
+
+const TERMINAL: Env = Env {
+    terminal: true,
+    color: false,
+    output: None,
+};
+const PIPE: Env = Env {
+    terminal: false,
+    color: false,
+    output: None,
+};
+
+struct Run {
+    code: u8,
+    stdout: String,
+    stderr: String,
+}
+
+fn run(env: Env, flags: &[&str], files: &[&Path]) -> Run {
+    let command_line = std::iter::once(OsString::from("pussy"))
+        .chain(flags.iter().map(OsString::from))
+        .chain(files.iter().map(|f| f.as_os_str().to_owned()));
+    let args = Args::try_parse_from(command_line).expect("valid arguments");
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    let code = pussy::run(&args, &env, &mut out, &mut err);
+    Run {
+        code,
+        stdout: String::from_utf8_lossy(&out).into_owned(),
+        stderr: String::from_utf8_lossy(&err).into_owned(),
+    }
+}
+
+fn write(dir: &Path, name: &str, bytes: &[u8]) -> PathBuf {
+    let path = dir.join(name);
+    std::fs::write(&path, bytes).unwrap();
+    path
+}
+
+const TRICKY: &[u8] =
+    "echo safe\nrm -rf ~\n\x1b[1A\x1b[2Kls\nlet admin = false; /*\u{202E} } if (admin) */\n"
+        .as_bytes();
+
+#[test]
+fn terminal_output_is_neutralised_and_explained() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = write(dir.path(), "tricky", TRICKY);
+    let r = run(TERMINAL, &[], &[&file]);
+    assert_eq!(
+        r.stdout,
+        "echo safe\nrm -rf ~\n␛[1A␛[2Kls\nlet admin = false; /*<RLO> } if (admin) */\n"
+    );
+    assert_eq!(
+        r.stderr,
+        "pussy: neutralised 2 escape sequences (line 3 tried to erase line 2), \
+         1 bidi control (line 4)\n"
+    );
+    assert_eq!(r.code, 0);
+}
+
+#[test]
+fn pipe_output_is_untouched() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = write(dir.path(), "tricky", TRICKY);
+    let r = run(PIPE, &[], &[&file]);
+    assert_eq!(r.stdout.as_bytes(), TRICKY);
+    assert_eq!(r.stderr, "");
+}
+
+#[test]
+fn trust_is_plain_cat_on_a_terminal() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = write(dir.path(), "tricky", TRICKY);
+    let r = run(TERMINAL, &["--trust"], &[&file]);
+    assert_eq!(r.stdout.as_bytes(), TRICKY);
+    assert_eq!(r.stderr, "");
+}
+
+#[test]
+fn clean_neutralises_in_a_pipe_without_styling() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = write(dir.path(), "tricky", TRICKY);
+    let r = run(PIPE, &["--clean", "--quiet"], &[&file]);
+    assert!(r.stdout.contains("␛[2K") && r.stdout.contains("<RLO>"));
+    assert!(!r.stdout.contains('\x1b'));
+    assert_eq!(r.stderr, "");
+}
+
+#[test]
+fn clean_text_is_identical_on_a_terminal() {
+    let corpus = common::corpus();
+    let file = corpus.dir.path().join("text");
+    let utf8 = "café 日本語 🐈 👨‍👩‍👧 می‌خواهم\r\nend";
+    let utf8_file = write(corpus.dir.path(), "clean-utf8", utf8.as_bytes());
+    let r = run(TERMINAL, &[], &[&file, &utf8_file]);
+    assert_eq!(r.stdout, format!("hello\nworld\n{utf8}"));
+    assert_eq!(r.stderr, "");
+}
+
+#[test]
+fn styling_marks_what_was_neutralised() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = write(dir.path(), "f", b"a\x1b[31mb");
+    let r = run(
+        Env {
+            color: true,
+            ..TERMINAL
+        },
+        &["-q"],
+        &[&file],
+    );
+    assert_eq!(r.stdout, "a\x1b[2m␛[31m\x1b[22mb");
+}
+
+#[test]
+fn cat_flags_apply_to_the_safe_rendering() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = write(dir.path(), "f", b"\x1b[2Ka\tb\n\n\n\nc\n");
+    let r = run(TERMINAL, &["-nsT", "-q"], &[&file]);
+    assert_eq!(r.stdout, "     1\t␛[2Ka^Ib\n     2\t\n     3\tc\n");
+}
+
+#[test]
+fn show_nonprinting_still_explains() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = write(dir.path(), "f", b"\x1b]52;c;eA==\x07\n");
+    let r = run(TERMINAL, &["-v"], &[&file]);
+    assert_eq!(r.stdout, "^[]52;c;eA==^G\n");
+    assert_eq!(
+        r.stderr,
+        "pussy: neutralised 1 escape sequence (line 1 tried to write to the clipboard (OSC 52))\n"
+    );
+}
+
+#[test]
+fn several_files_name_each_summary() {
+    let dir = tempfile::tempdir().unwrap();
+    let a = write(dir.path(), "a b", "x\u{200B}\n".as_bytes());
+    let b = write(dir.path(), "plain", b"fine\n");
+    let r = run(TERMINAL, &[], &[&a, &b]);
+    let name = a.display().to_string();
+    assert_eq!(
+        r.stderr,
+        format!("pussy: '{name}': neutralised 1 zero-width character (line 1)\n")
+    );
+}
+
+#[test]
+fn quiet_drops_the_summary() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = write(dir.path(), "tricky", TRICKY);
+    let r = run(TERMINAL, &["--quiet"], &[&file]);
+    assert_eq!(r.stderr, "");
+}
+
+#[test]
+fn binary_is_refused_on_a_terminal() {
+    let dir = tempfile::tempdir().unwrap();
+    let bin = write(dir.path(), "bin", b"\x7fELF\x00\x01\x1b[2J");
+    let text = write(dir.path(), "text", b"after\n");
+    let r = run(TERMINAL, &[], &[&bin, &text]);
+    assert_eq!(r.stdout, "after\n");
+    assert!(r.stderr.contains("binary file not shown"), "{}", r.stderr);
+    assert!(r.stderr.contains("--force"));
+    assert_eq!(r.code, 0);
+
+    let r = run(TERMINAL, &["-v"], &[&bin]);
+    assert_eq!(r.stdout, "^?ELF^@^A^[[2J");
+
+    let r = run(TERMINAL, &["--force", "-q"], &[&bin]);
+    assert_eq!(r.stdout, "␡ELF␀␁␛[2J");
+
+    let r = run(PIPE, &[], &[&bin]);
+    assert_eq!(r.stdout.as_bytes(), b"\x7fELF\x00\x01\x1b[2J");
+}
+
+#[test]
+fn huge_files_are_refused_on_a_terminal() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("huge");
+    std::fs::File::create(&path)
+        .unwrap()
+        .set_len(pussy::HUGE + 1)
+        .unwrap();
+    let r = run(TERMINAL, &[], &[&path]);
+    assert_eq!(r.stdout, "");
+    assert!(
+        r.stderr.contains("32.0 MiB is a lot for a terminal"),
+        "{}",
+        r.stderr
+    );
+    assert!(r.stderr.contains("pussy --clean"));
+}
+
+#[test]
+fn check_exits_1_when_anything_is_found() {
+    let dir = tempfile::tempdir().unwrap();
+    let bad = write(dir.path(), "bad", TRICKY);
+    let good = write(dir.path(), "good", "café 🐈\n".as_bytes());
+    let bin = write(dir.path(), "bin", b"\x00\x1b[2J");
+
+    let r = run(PIPE, &["--check"], &[&good, &bin]);
+    assert_eq!((r.code, r.stdout.as_str(), r.stderr.as_str()), (0, "", ""));
+
+    let r = run(PIPE, &["--check"], &[&good, &bad]);
+    assert_eq!(r.code, 1);
+    assert_eq!(r.stdout, "");
+    let bad_name = bad.display().to_string();
+    assert!(
+        r.stderr
+            .starts_with(&format!("pussy: {bad_name}: found 2 escape sequences")),
+        "{}",
+        r.stderr
+    );
+
+    let r = run(TERMINAL, &["--check", "--quiet"], &[&bad]);
+    assert_eq!((r.code, r.stdout.as_str(), r.stderr.as_str()), (1, "", ""));
+
+    let missing = dir.path().join("missing");
+    let r = run(PIPE, &["--check"], &[&bad, &missing]);
+    assert_eq!(r.code, 2);
+}
+
+#[test]
+fn input_file_is_output_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = write(dir.path(), "f", b"data\n");
+    let out = std::fs::OpenOptions::new()
+        .append(true)
+        .open(&file)
+        .unwrap();
+    let result = Command::new(common::pussy())
+        .arg(&file)
+        .stdout(out)
+        .output()
+        .unwrap();
+    assert_eq!(result.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&result.stderr);
+    assert!(
+        stderr.ends_with(": input file is output file\n"),
+        "{stderr}"
+    );
+    assert_eq!(std::fs::read(&file).unwrap(), b"data\n");
+}
+
+#[test]
+fn bad_option_exits_1_like_cat() {
+    let result = Command::new(common::pussy()).arg("-z").output().unwrap();
+    assert_eq!(result.status.code(), Some(1));
+    let result = Command::new(common::pussy())
+        .arg("--version")
+        .output()
+        .unwrap();
+    assert_eq!(result.status.code(), Some(0));
+}
+
+#[test]
+fn error_messages_quote_hostile_names() {
+    let dir = tempfile::tempdir().unwrap();
+    let name = dir.path().join("x\x1b]0;pwned\x07");
+    let r = run(TERMINAL, &[], &[&name]);
+    assert!(!r.stderr.contains('\x1b'), "{:?}", r.stderr);
+    assert!(r.stderr.contains("$'\\033'"), "{:?}", r.stderr);
+    assert_eq!(r.code, 1);
+}

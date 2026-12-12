@@ -1,0 +1,54 @@
+[package]
+name = "pussy"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+description = "A cautious cat: byte-exact in a pipe, safe on a terminal, and it says what it caught"
+license = "MIT OR Apache-2.0"
+readme = "README.md"
+repository = "https://github.com/BenjaminLucier/pussy"
+keywords = ["cat", "terminal", "security", "escape-sequences", "trojan-source"]
+categories = ["command-line-utilities"]
+include = ["/src", "/CHANGELOG.md", "/LICENSE-APACHE", "/LICENSE-MIT", "/README.md"]
+
+# `cargo binstall pussy` downloads the binaries the release workflow attaches to each GitHub Release
+# instead of compiling.
+[package.metadata.binstall]
+pkg-url = "{ repo }/releases/download/v{ version }/{ name }-{ target }{ archive-suffix }"
+bin-dir = "{ bin }{ binary-ext }"
+pkg-fmt = "tgz"
+
+[package.metadata.binstall.overrides.x86_64-pc-windows-msvc]
+pkg-fmt = "zip"
+
+[package.metadata.binstall.overrides.aarch64-pc-windows-msvc]
+pkg-fmt = "zip"
+
+[dependencies]
+clap = { version = "4.6.10", features = ["derive", "env"] }
+vte = { version = "0.15.0", default-features = false }
+
+[dev-dependencies]
+tempfile = "3.27.0"
+
+# The prebuilt binaries in GitHub Releases. Slower to build than `release`, so `cargo install` keeps
+# the default profile.
+[profile.dist]
+inherits = "release"
+lto = true
+codegen-units = 1
+strip = true
+
+[lints.rust]
+unsafe_code = "deny"
+# A published crate (its library is what the binary runs, and is tested through), so every public
+# item is documented and nothing is `pub` by accident.
+missing_docs = "warn"
+unreachable_pub = "warn"
+
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+allow_attributes_without_reason = "warn"
+# Flags nearly every getter and constructor; `#[must_use]` goes where dropping the value is a real
+# bug, by judgment, not by count.
+must_use_candidate = "allow"
