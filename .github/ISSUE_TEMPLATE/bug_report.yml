@@ -1,0 +1,47 @@
+name: Bug report
+description: pussy printed something wrong, differs from cat, or crashed.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report this. If pussy let a terminal trick through on a
+        terminal, please use [private reporting](https://github.com/BenjaminLucier/pussy/security/advisories/new)
+        instead.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: >-
+        What you ran, what you expected, and what happened instead. If the output differs from
+        cat's, say which cat (`cat --version`) and whether stdout was a terminal or a pipe.
+    validations:
+      required: true
+  - type: textarea
+    id: input
+    attributes:
+      label: Input that shows it
+      description: >-
+        The smallest input that shows the problem, as a hex dump (`xxd file`) or a `printf`
+        command, so invisible bytes survive the copy.
+      render: shell
+  - type: input
+    id: version
+    attributes:
+      label: pussy version
+      description: The output of `pussy --version`.
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Operating system
+      placeholder: macOS 26.1, Ubuntu 25.10, Windows 11 ...
+    validations:
+      required: true
+  - type: input
+    id: terminal
+    attributes:
+      label: Terminal
+      description: How the neutralised output looks depends on the terminal and its font.
+      placeholder: Ghostty 1.4, iTerm2, Windows Terminal, kitty ...

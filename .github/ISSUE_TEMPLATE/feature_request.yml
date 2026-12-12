@@ -1,0 +1,23 @@
+name: Feature request
+description: Suggest a trick pussy should catch, a better explanation, or anything else.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like?
+      description: >-
+        Describe the feature and how you would use it. For a new trick, say what it does to a
+        terminal (or a reader) and where it has been seen.
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why?
+      description: What it would catch or make clearer, or what is awkward today.
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives
+      description: Other ways you have considered, or how other tools handle it.
