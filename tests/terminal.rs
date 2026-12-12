@@ -215,10 +215,10 @@ fn check_exits_1_when_anything_is_found() {
     let r = run(PIPE, &["--check"], &[&good, &bad]);
     assert_eq!(r.code, 1);
     assert_eq!(r.stdout, "");
-    let bad_name = bad.display().to_string();
+    // Windows paths have backslashes, so the name is quoted there; only its end is certain.
     assert!(
-        r.stderr
-            .starts_with(&format!("pussy: {bad_name}: found 2 escape sequences")),
+        r.stderr.starts_with("pussy: ") && r.stderr.contains("bad: found 2 escape sequences")
+            || r.stderr.contains("bad': found 2 escape sequences"),
         "{}",
         r.stderr
     );
