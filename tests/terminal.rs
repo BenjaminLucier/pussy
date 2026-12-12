@@ -231,6 +231,9 @@ fn check_exits_1_when_anything_is_found() {
     assert_eq!(r.code, 2);
 }
 
+// The check compares device and inode numbers, which only Unix has; elsewhere `pussy f >> f`
+// would append to its own input for ever.
+#[cfg(unix)]
 #[test]
 fn input_file_is_output_file() {
     let dir = tempfile::tempdir().unwrap();
