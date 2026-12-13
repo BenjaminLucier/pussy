@@ -1,4 +1,5 @@
-//! The cat as a pet: `--feed`, `--pet`, `--play` and `--mood`.
+//! The cat as a pet: what it remembers, how it feels, and how it reacts to being looked after.
+//! [`crate::tui`] draws it.
 //!
 //! The cat remembers when it was last fed, petted and played with, how many files it has read on
 //! a terminal, and when it hissed. It keeps this in a small text file (see [`memory_path`]),
@@ -7,12 +8,9 @@
 //! file.
 
 use std::ffi::OsString;
-use std::io::{self, Write};
+use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
-
-use crate::quote::quote;
-use crate::{describe_io, write_failure};
 
 const MINUTE: u64 = 60;
 const HOUR: u64 = 60 * MINUTE;
@@ -29,13 +27,12 @@ const GRUDGE: u64 = 7 * DAY;
 /// How many hisses it remembers at most.
 const MAX_HISSES: usize = 100;
 
-/// What was asked of the cat.
+/// Something done for the cat.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Care {
     Feed,
     Pet,
     Play,
-    Mood,
 }
 
 /// Where the cat keeps its memory: `pussy/cat` under `$XDG_STATE_HOME` when that is set,
@@ -60,7 +57,7 @@ pub fn memory_path() -> Option<PathBuf> {
 }
 
 /// Seconds since the Unix epoch.
-fn now() -> u64 {
+pub(crate) fn now() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_secs())
@@ -68,18 +65,18 @@ fn now() -> u64 {
 
 /// What the cat remembers. Times are seconds since the Unix epoch.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct Cat {
-    adopted: u64,
-    fed: u64,
-    petted: u64,
-    played: u64,
-    files: u64,
-    hissed: Vec<u64>,
+pub(crate) struct Cat {
+    pub(crate) adopted: u64,
+    pub(crate) fed: u64,
+    pub(crate) petted: u64,
+    pub(crate) played: u64,
+    pub(crate) files: u64,
+    pub(crate) hissed: Vec<u64>,
 }
 
 impl Cat {
     /// A cat just taken in: its needs half met, so feeding it or playing with it works.
-    fn adopt(now: u64) -> Self {
+    pub(crate) fn adopt(now: u64) -> Self {
         Self {
             adopted: now,
             fed: now.saturating_sub(STARVING_AFTER / 2),
@@ -139,14 +136,19 @@ impl Cat {
         self.hissed.drain(..extra);
     }
 
-    fn hisses_within(&self, window: u64, now: u64) -> usize {
+    pub(crate) fn hisses_within(&self, window: u64, now: u64) -> usize {
         self.hissed
             .iter()
             .filter(|&&t| now.saturating_sub(t) < window)
             .count()
     }
 
-    fn state(&self, now: u64) -> State {
+    /// Hisses it still holds against you.
+    pub(crate) fn hisses_this_week(&self, now: u64) -> usize {
+        self.hisses_within(GRUDGE, now)
+    }
+
+    pub(crate) fn state(&self, now: u64) -> State {
         State {
             hunger: level(now.saturating_sub(self.fed), STARVING_AFTER),
             loneliness: level(now.saturating_sub(self.petted), LONELY_AFTER),
@@ -154,6 +156,10 @@ impl Cat {
             hisses_hour: self.hisses_within(HOUR, now),
             hisses_day: self.hisses_within(DAY, now),
         }
+    }
+
+    pub(crate) fn mood(&self, now: u64) -> Mood {
+        Mood::of(self.state(now))
     }
 }
 
@@ -164,17 +170,17 @@ fn level(elapsed: u64, full: u64) -> u8 {
 
 /// How the cat is, worked out from what it remembers.
 #[derive(Debug, Clone, Copy)]
-struct State {
-    hunger: u8,
-    loneliness: u8,
-    boredom: u8,
-    hisses_hour: usize,
-    hisses_day: usize,
+pub(crate) struct State {
+    pub(crate) hunger: u8,
+    pub(crate) loneliness: u8,
+    pub(crate) boredom: u8,
+    pub(crate) hisses_hour: usize,
+    pub(crate) hisses_day: usize,
 }
 
 /// A face and a word for how the cat is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Mood {
+pub(crate) enum Mood {
     Starving,
     Spooked,
     Hangry,
@@ -206,7 +212,7 @@ impl Mood {
         }
     }
 
-    fn face(self) -> &'static str {
+    pub(crate) fn face(self) -> &'static str {
         match self {
             Mood::Starving => ";.;",
             Mood::Spooked => "O.O",
@@ -219,31 +225,92 @@ impl Mood {
         }
     }
 
-    fn describe(self, s: State) -> String {
+    pub(crate) fn describe(self, s: State) -> String {
         match self {
-            Mood::Starving => "starving. pussy --feed".to_owned(),
+            Mood::Starving => "starving".to_owned(),
             Mood::Spooked => "spooked: it hissed at something just now".to_owned(),
             Mood::Hangry => "hangry".to_owned(),
             Mood::Grumpy => format!("grumpy: it hissed at {} files today", s.hisses_day),
-            Mood::Lonely => "lonely. pussy --pet".to_owned(),
-            Mood::Bored => "bored. pussy --play".to_owned(),
+            Mood::Lonely => "lonely".to_owned(),
+            Mood::Bored => "bored".to_owned(),
             Mood::Content => "content".to_owned(),
             Mood::Fine => "fine".to_owned(),
         }
     }
 }
 
-/// The cat with `face`, saying `words`.
-fn draw(face: &str, words: &str) -> String {
-    format!("  /\\_/\\\n ( {face} )  {words}\n  > ^ <\n")
+/// What appears next to the cat while it reacts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Prop {
+    Nothing,
+    Hearts,
+    Bowl,
+    Ball,
 }
 
-fn bar(level: u8) -> String {
+/// How the cat reacts to being looked after.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Reaction {
+    pub(crate) face: &'static str,
+    pub(crate) words: &'static str,
+    pub(crate) prop: Prop,
+    /// Whether the cat took it: a full cat doesn't eat, so it isn't fed.
+    pub(crate) took: bool,
+}
+
+const fn react(face: &'static str, words: &'static str, prop: Prop, took: bool) -> Reaction {
+    Reaction {
+        face,
+        words,
+        prop,
+        took,
+    }
+}
+
+/// Does `care` to `cat` at `now`. `mischief` is the 1-in-4096 roll: a petted cat bites.
+pub(crate) fn tend(care: Care, cat: &mut Cat, now: u64, mischief: bool) -> Reaction {
+    let s = cat.state(now);
+    match care {
+        Care::Feed if s.hunger == 0 => react(
+            "o.o",
+            "sniffs the bowl and knocks it off the counter",
+            Prop::Bowl,
+            false,
+        ),
+        Care::Feed => {
+            cat.fed = now;
+            react("^.^", "*crunch crunch*", Prop::Bowl, true)
+        }
+        Care::Pet => {
+            cat.petted = now;
+            if mischief {
+                react(">.<", "bites you", Prop::Nothing, true)
+            } else if matches!(Mood::of(s), Mood::Spooked | Mood::Grumpy | Mood::Starving) {
+                react("-.-", "tolerates it. barely.", Prop::Nothing, true)
+            } else {
+                react("^.^", "purrs", Prop::Hearts, true)
+            }
+        }
+        Care::Play if s.hunger >= 7 => react(">.<", "too hungry to play", Prop::Nothing, false),
+        Care::Play if s.boredom == 0 => react(
+            "-.-",
+            "has played enough and naps instead",
+            Prop::Nothing,
+            false,
+        ),
+        Care::Play => {
+            cat.played = now;
+            react("O.O", "chases the ball", Prop::Ball, true)
+        }
+    }
+}
+
+pub(crate) fn bar(level: u8) -> String {
     let full = usize::from(level.min(10));
     format!("{}{}", "█".repeat(full), "░".repeat(10 - full))
 }
 
-fn plural(n: u64, one: &str) -> String {
+pub(crate) fn plural(n: u64, one: &str) -> String {
     if n == 1 {
         format!("1 {one}")
     } else {
@@ -252,7 +319,7 @@ fn plural(n: u64, one: &str) -> String {
 }
 
 /// "just now", "5 minutes ago", "2 days ago".
-fn ago(seconds: u64) -> String {
+pub(crate) fn ago(seconds: u64) -> String {
     match seconds {
         s if s < MINUTE => "just now".to_owned(),
         s if s < HOUR => format!("{} ago", plural(s / MINUTE, "minute")),
@@ -261,69 +328,8 @@ fn ago(seconds: u64) -> String {
     }
 }
 
-/// What `--mood` prints.
-fn mood_report(cat: &Cat, now: u64) -> String {
-    let s = cat.state(now);
-    let mood = Mood::of(s);
-    let since = |t: u64| ago(now.saturating_sub(t));
-    let week = cat.hisses_within(GRUDGE, now) as u64;
-    let age = now.saturating_sub(cat.adopted) / DAY;
-    format!(
-        "{}  hunger     {}  fed {}\n  loneliness {}  petted {}\n  boredom    {}  played {}\n  \
-         read {} on a terminal, hissed at {} this week\n  adopted {}\n",
-        draw(mood.face(), &mood.describe(s)),
-        bar(s.hunger),
-        since(cat.fed),
-        bar(s.loneliness),
-        since(cat.petted),
-        bar(s.boredom),
-        since(cat.played),
-        plural(cat.files, "file"),
-        week,
-        if age == 0 {
-            "today".to_owned()
-        } else {
-            format!("{} ago", plural(age, "day"))
-        },
-    )
-}
-
-/// What doing `care` to `cat` looks like, and whether the cat changed.
-fn tend(care: Care, cat: &mut Cat, now: u64, mischief: bool) -> (String, bool) {
-    let s = cat.state(now);
-    let mood = Mood::of(s);
-    match care {
-        Care::Feed if s.hunger == 0 => (
-            draw("o.o", "sniffs the bowl and knocks it off the counter"),
-            false,
-        ),
-        Care::Feed => {
-            cat.fed = now;
-            (draw("^.^", "*crunch crunch*"), true)
-        }
-        Care::Pet => {
-            cat.petted = now;
-            let reaction = if mischief {
-                draw(">.<", "bites you")
-            } else if matches!(mood, Mood::Spooked | Mood::Grumpy | Mood::Starving) {
-                draw("-.-", "tolerates it. barely.")
-            } else {
-                draw("^.^", "purrs")
-            };
-            (reaction, true)
-        }
-        Care::Play if s.hunger >= 7 => (draw(">.<", "too hungry to play"), false),
-        Care::Play if s.boredom == 0 => (draw("-.-", "has played enough and naps instead"), false),
-        Care::Play => {
-            cat.played = now;
-            (draw("O.O", "chases the red dot"), true)
-        }
-        Care::Mood => (mood_report(cat, now), false),
-    }
-}
-
 /// Reads the memory file: `Ok(None)` when the cat is still a stray.
-fn recall(path: &Path, now: u64) -> io::Result<Option<Cat>> {
+pub(crate) fn recall(path: &Path, now: u64) -> io::Result<Option<Cat>> {
     match std::fs::read_to_string(path) {
         Ok(text) => Ok(Some(Cat::parse(&text, now))),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
@@ -332,7 +338,7 @@ fn recall(path: &Path, now: u64) -> io::Result<Option<Cat>> {
 }
 
 /// Writes the memory file whole, through a temporary file, so a reader never sees half of it.
-fn remember(path: &Path, cat: &Cat) -> io::Result<()> {
+pub(crate) fn remember(path: &Path, cat: &Cat) -> io::Result<()> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
@@ -344,67 +350,6 @@ fn remember(path: &Path, cat: &Cat) -> io::Result<()> {
         .inspect_err(|_| {
             let _ = std::fs::remove_file(&temporary);
         })
-}
-
-/// Does `care` to the cat at `memory`, prints how it reacts to `stdout`, and returns the exit
-/// code. When its memory can't be read or written the cat still reacts, and `stderr` says it
-/// can't remember things.
-pub(crate) fn care(
-    care: Care,
-    memory: Option<&Path>,
-    mischief: bool,
-    stdout: &mut impl Write,
-    stderr: &mut impl Write,
-) -> u8 {
-    let now = now();
-    let stray = || draw("o.o", "a stray. pussy --feed, --pet or --play adopts it");
-    let shown = match memory.map(|path| (path, recall(path, now))) {
-        Some((_, Ok(None))) if care == Care::Mood => stray(),
-        Some((path, Ok(found))) => {
-            let adopting = found.is_none();
-            let mut cat = found.unwrap_or_else(|| Cat::adopt(now));
-            let (shown, changed) = tend(care, &mut cat, now, mischief);
-            if (changed || adopting)
-                && let Err(e) = remember(path, &cat)
-            {
-                forgetful(
-                    &format!("{}: {}", quote(path.as_os_str()), describe_io(&e)),
-                    stderr,
-                );
-            }
-            shown
-        }
-        Some((path, Err(e))) => {
-            forgetful(
-                &format!("{}: {}", quote(path.as_os_str()), describe_io(&e)),
-                stderr,
-            );
-            if care == Care::Mood {
-                stray()
-            } else {
-                tend(care, &mut Cat::adopt(now), now, mischief).0
-            }
-        }
-        None => {
-            forgetful("there's no home directory to keep them in", stderr);
-            if care == Care::Mood {
-                stray()
-            } else {
-                tend(care, &mut Cat::adopt(now), now, mischief).0
-            }
-        }
-    };
-    match stdout
-        .write_all(shown.as_bytes())
-        .and_then(|()| stdout.flush())
-    {
-        Ok(()) => 0,
-        Err(e) => write_failure(&e, stderr),
-    }
-}
-
-fn forgetful(why: &str, stderr: &mut impl Write) {
-    let _ = writeln!(stderr, "pussy: 😿 it can't remember things: {why}");
 }
 
 /// After a run on a terminal: the cat read `files` files and hissed at `hissed` of them. Only
@@ -480,70 +425,52 @@ mod tests {
 
     #[test]
     fn moods_follow_needs_and_hisses() {
-        let mood = |c: &Cat, now| Mood::of(c.state(now));
         let mut c = cat();
-        assert_eq!(mood(&c, T), Mood::Content);
-        assert_eq!(mood(&c, T + 5 * HOUR), Mood::Fine);
-        assert_eq!(mood(&c, T + 9 * HOUR), Mood::Hangry);
-        assert_eq!(mood(&c, T + 12 * HOUR), Mood::Starving);
+        assert_eq!(c.mood(T), Mood::Content);
+        assert_eq!(c.mood(T + 5 * HOUR), Mood::Fine);
+        assert_eq!(c.mood(T + 9 * HOUR), Mood::Hangry);
+        assert_eq!(c.mood(T + 12 * HOUR), Mood::Starving);
         c.hissed = vec![T];
-        assert_eq!(mood(&c, T + MINUTE), Mood::Spooked);
+        assert_eq!(c.mood(T + MINUTE), Mood::Spooked);
         c.hissed = vec![T, T, T];
-        assert_eq!(mood(&c, T + 2 * HOUR), Mood::Grumpy);
+        assert_eq!(c.mood(T + 2 * HOUR), Mood::Grumpy);
         let mut c = cat();
         c.fed = T + 20 * HOUR;
-        assert_eq!(mood(&c, T + 20 * HOUR), Mood::Lonely);
+        assert_eq!(c.mood(T + 20 * HOUR), Mood::Lonely);
         c.petted = T + 40 * HOUR;
         c.fed = T + 40 * HOUR;
-        assert_eq!(mood(&c, T + 40 * HOUR), Mood::Bored);
+        assert_eq!(c.mood(T + 40 * HOUR), Mood::Bored);
     }
 
     #[test]
     fn a_full_cat_wont_eat_and_a_hungry_one_wont_play() {
         let mut c = cat();
-        let (shown, changed) = tend(Care::Feed, &mut c, T, false);
-        assert!(!changed && shown.contains("knocks it off"), "{shown}");
-        let (shown, changed) = tend(Care::Play, &mut c, T + 10 * HOUR, false);
-        assert!(!changed && shown.contains("too hungry"), "{shown}");
-        let (shown, changed) = tend(Care::Feed, &mut c, T + 10 * HOUR, false);
-        assert!(changed && shown.contains("crunch"), "{shown}");
+        let r = tend(Care::Feed, &mut c, T, false);
+        assert!(!r.took && r.words.contains("knocks it off"), "{r:?}");
+        let r = tend(Care::Play, &mut c, T + 10 * HOUR, false);
+        assert!(!r.took && r.words.contains("too hungry"), "{r:?}");
+        let r = tend(Care::Feed, &mut c, T + 10 * HOUR, false);
+        assert!(r.took && r.prop == Prop::Bowl, "{r:?}");
         assert_eq!(c.fed, T + 10 * HOUR);
-        let (shown, changed) = tend(Care::Play, &mut c, T + 10 * HOUR, false);
-        assert!(changed && shown.contains("red dot"), "{shown}");
+        let r = tend(Care::Play, &mut c, T + 10 * HOUR, false);
+        assert!(r.took && r.prop == Prop::Ball, "{r:?}");
     }
 
     #[test]
     fn petting_a_spooked_cat_is_tolerated_and_sometimes_bitten() {
         let mut c = cat();
-        let (shown, _) = tend(Care::Pet, &mut c, T, false);
-        assert!(shown.contains("purrs"));
+        assert_eq!(tend(Care::Pet, &mut c, T, false).words, "purrs");
         c.hissed = vec![T];
-        let (shown, _) = tend(Care::Pet, &mut c, T, false);
-        assert!(shown.contains("barely"), "{shown}");
-        let (shown, _) = tend(Care::Pet, &mut c, T, true);
-        assert!(shown.contains("bites"), "{shown}");
-    }
-
-    #[test]
-    fn mood_report_reads_naturally() {
-        let mut c = cat();
-        c.files = 1;
-        c.hissed = vec![T];
-        c.fed = T - 9 * HOUR;
-        let report = mood_report(&c, T + 2 * HOUR);
-        assert!(report.contains("( >.< )  hangry"), "{report}");
-        assert!(report.contains("fed 11 hours ago"), "{report}");
-        assert!(report.contains("petted 2 hours ago"), "{report}");
-        assert!(report.contains("read 1 file on a terminal, hissed at 1 this week"));
-        assert!(report.contains("adopted today"), "{report}");
+        assert!(tend(Care::Pet, &mut c, T, false).words.contains("barely"));
+        assert_eq!(tend(Care::Pet, &mut c, T, true).words, "bites you");
     }
 
     #[test]
     fn a_new_cat_will_eat_and_play() {
         let mut c = Cat::adopt(T);
-        assert_eq!(Mood::of(c.state(T)), Mood::Fine);
-        assert!(tend(Care::Feed, &mut c, T, false).1);
-        assert!(tend(Care::Play, &mut c, T, false).1);
+        assert_eq!(c.mood(T), Mood::Fine);
+        assert!(tend(Care::Feed, &mut c, T, false).took);
+        assert!(tend(Care::Play, &mut c, T, false).took);
     }
 
     #[test]

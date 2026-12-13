@@ -9,6 +9,7 @@ mod pet;
 mod quote;
 mod report;
 mod sanitize;
+mod tui;
 
 use std::ffi::{OsStr, OsString};
 use std::fs::{File, Metadata};
@@ -39,8 +40,8 @@ pub struct Env {
     /// for it, about one run in 4096.
     pub mischief: bool,
     /// Where the cat keeps its memory ([`memory_path`]), or `None` for a cat that remembers
-    /// nothing. Read and written only by the cat-care flags and, once the cat has been adopted,
-    /// at the end of a run on a terminal.
+    /// nothing. Read and written only by `--tamagotchi` and, once the cat has been adopted
+    /// there, at the end of a run on a terminal.
     pub memory: Option<PathBuf>,
 }
 
@@ -171,8 +172,8 @@ pub fn run(args: &Args, env: &Env, stdout: &mut impl Write, stderr: &mut impl Wr
             Err(e) => write_failure(&e, stderr),
         };
     }
-    if let Some(care) = args.care() {
-        return pet::care(care, env.memory.as_deref(), env.mischief, stdout, stderr);
+    if args.tamagotchi {
+        return tui::run(env, stdout, stderr);
     }
     let mode = if args.check {
         Mode::Check
