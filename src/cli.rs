@@ -109,6 +109,10 @@ pub struct Args {
     /// Meow.
     #[arg(long, hide = true)]
     pub meow: bool,
+
+    /// Open a full-screen cat to look after.
+    #[arg(long, hide = true, conflicts_with = "files")]
+    pub tamagotchi: bool,
 }
 
 impl Args {
@@ -174,5 +178,20 @@ mod tests {
     fn trust_and_clean_conflict() {
         assert!(Args::try_parse_from(["pussy", "--trust", "--clean"]).is_err());
         assert!(Args::try_parse_from(["pussy", "--check", "--clean"]).is_err());
+    }
+
+    #[test]
+    fn the_tamagotchi_is_not_fed_files() {
+        assert!(parse(&["--tamagotchi"]).tamagotchi);
+        assert!(Args::try_parse_from(["pussy", "--tamagotchi", "file"]).is_err());
+    }
+
+    #[test]
+    fn looking_after_the_cat_is_not_in_the_help() {
+        use clap::CommandFactory as _;
+        let help = Args::command().render_long_help().to_string();
+        for flag in ["--meow", "--tamagotchi"] {
+            assert!(!help.contains(flag), "{flag} in {help}");
+        }
     }
 }

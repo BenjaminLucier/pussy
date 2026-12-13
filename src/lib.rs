@@ -5,16 +5,20 @@
 
 pub mod cli;
 mod format;
+mod pet;
 mod quote;
 mod report;
 mod sanitize;
+mod tui;
 
 use std::ffi::{OsStr, OsString};
 use std::fs::{File, Metadata};
 use std::io::{self, Read, Seek, Write};
+use std::path::PathBuf;
 
 pub use cli::Args;
 use format::Formatter;
+pub use pet::memory_path;
 use sanitize::{Finding, Sanitizer};
 
 /// How much is read at a time.
@@ -24,7 +28,7 @@ const BUFFER: usize = 128 * 1024;
 pub const HUGE: u64 = 32 * 1024 * 1024;
 
 /// What `run` needs to know about the process it runs in.
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct Env {
     /// Standard output is a terminal: neutralise unless `--trust`.
     pub terminal: bool,
@@ -35,6 +39,10 @@ pub struct Env {
     /// The cat is feeling playful: a summary on a terminal ends with a confession. `main` rolls
     /// for it, about one run in 4096.
     pub mischief: bool,
+    /// Where the cat keeps its memory ([`memory_path`]), or `None` for a cat that remembers
+    /// nothing. Read and written only by `--tamagotchi` and, once the cat has been adopted
+    /// there, at the end of a run on a terminal.
+    pub memory: Option<PathBuf>,
 }
 
 /// What `pussy --meow` prints.
@@ -164,6 +172,9 @@ pub fn run(args: &Args, env: &Env, stdout: &mut impl Write, stderr: &mut impl Wr
             Err(e) => write_failure(&e, stderr),
         };
     }
+    if args.tamagotchi {
+        return tui::run(env, stdout, stderr);
+    }
     let mode = if args.check {
         Mode::Check
     } else if args.trust || (!env.terminal && !args.clean) {
@@ -192,6 +203,7 @@ pub fn run(args: &Args, env: &Env, stdout: &mut impl Write, stderr: &mut impl Wr
     // On a terminal, errors come from a grumpy cat; anywhere else they read exactly like cat's.
     let grumpy = if env.terminal { "😾 " } else { "" };
     let mut failed = false;
+    let mut read: u64 = 0;
     let mut reports = Vec::new();
     for name in &names {
         let shown = quote::quote(name);
@@ -221,6 +233,7 @@ pub fn run(args: &Args, env: &Env, stdout: &mut impl Write, stderr: &mut impl Wr
         let size = metadata.filter(Metadata::is_file).map(|m| m.len());
         match printer.print(&mut input, size, &shown, stdout) {
             Ok(Outcome::Done(findings)) => {
+                read += 1;
                 if !findings.is_empty() {
                     reports.push((shown, findings));
                 }
@@ -243,6 +256,9 @@ pub fn run(args: &Args, env: &Env, stdout: &mut impl Write, stderr: &mut impl Wr
 
     if !args.quiet {
         summarise(&reports, names.len() > 1, mode, env, stderr);
+    }
+    if env.terminal {
+        pet::witness(env.memory.as_deref(), read, reports.len());
     }
 
     match mode {

@@ -160,6 +160,31 @@ pussy: src/auth.rs: 🙀 coughed up 2 bidi controls (lines 40 and 41)
 
 A few other things are left for you to find.
 
+## Looking after the cat
+
+`pussy --tamagotchi` opens a full-screen cat that sits there, blinks and swishes its tail, and
+naps if you ignore it. `p` pets it, `f` feeds it, `b` throws it a ball, and `q` leaves:
+
+```text
+             /\_/\
+            ( -.- )  grumpy: it hissed at 4 files today
+             > ^ <  ~
+
+          hunger     ███████░░░  fed 9 hours ago
+          loneliness ██░░░░░░░░  petted 5 hours ago
+          boredom    ██████████  played 3 days ago
+          read 212 files on a terminal, hissed at 6 this week
+
+          p pet · f feed · b ball · q quit
+```
+
+It gets hungry, lonely and bored over time, and hissing puts it in a mood. It is a stray until
+you first look after it; after that it remembers what it read and hissed at on a terminal, even
+while its screen is open in another one. It keeps this in a small text file: `pussy/cat` under
+`$XDG_STATE_HOME`, or by default `~/Library/Application Support` on macOS, `%LOCALAPPDATA%` on
+Windows and `~/.local/state` elsewhere. Runs in a pipe never touch it, and if it can't be
+written, the cat still works and just forgets. Delete the file and it goes back to being a stray.
+
 ## Something maintained instead
 
 [bat](https://github.com/sharkdp/bat) with `--sanitize=always` covers much of the same ground,

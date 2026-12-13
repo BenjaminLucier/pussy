@@ -18,6 +18,7 @@ fn env(terminal: bool) -> Env {
         color: false,
         output: None,
         mischief: false,
+        memory: None,
     }
 }
 

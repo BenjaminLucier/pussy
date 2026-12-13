@@ -26,6 +26,10 @@ pkg-fmt = "zip"
 
 [dependencies]
 clap = { version = "4.6.10", features = ["derive", "env"] }
+# Only for `--tamagotchi`: raw mode, the alternate screen and key events on Unix and Windows,
+# which `unsafe_code = "deny"` rules out doing by hand. Without the default `derive-more` and
+# `bracketed-paste`: about 85 KB in a release binary.
+crossterm = { version = "0.29.0", default-features = false, features = ["events", "windows"] }
 vte = { version = "0.15.0", default-features = false }
 
 [dev-dependencies]
