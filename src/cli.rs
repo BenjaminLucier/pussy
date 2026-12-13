@@ -2,9 +2,10 @@
 
 use std::ffi::OsString;
 
-use clap::{ArgAction, Parser};
+use clap::{ArgAction, ArgGroup, Parser};
 
 use crate::format::Options;
+use crate::pet::Care;
 
 /// What `--version` prints after the name (`-V` prints the bare version).
 const LONG_VERSION: &str = concat!(
@@ -26,7 +27,9 @@ const LONG_VERSION: &str = concat!(
     version,
     long_version = LONG_VERSION,
     about,
-    args_override_self = true
+    args_override_self = true,
+    // Looking after the cat is one thing at a time, and not something done to files.
+    group(ArgGroup::new("care").args(["feed", "pet", "play", "mood"]).conflicts_with("files"))
 )]
 #[expect(
     clippy::struct_excessive_bools,
@@ -109,12 +112,40 @@ pub struct Args {
     /// Meow.
     #[arg(long, hide = true)]
     pub meow: bool,
+
+    /// Feed the cat.
+    #[arg(long, hide = true)]
+    pub feed: bool,
+
+    /// Pet the cat.
+    #[arg(long, hide = true)]
+    pub pet: bool,
+
+    /// Play with the cat.
+    #[arg(long, hide = true)]
+    pub play: bool,
+
+    /// See how the cat is.
+    #[arg(long, hide = true)]
+    pub mood: bool,
 }
 
 impl Args {
     /// Whether `--no-color` was given or `NO_COLOR` is set to something non-empty.
     pub fn no_color(&self) -> bool {
         self.no_color.as_ref().is_some_and(|v| !v.is_empty())
+    }
+
+    /// What was asked of the cat, if anything.
+    pub(crate) fn care(&self) -> Option<Care> {
+        [
+            (self.feed, Care::Feed),
+            (self.pet, Care::Pet),
+            (self.play, Care::Play),
+            (self.mood, Care::Mood),
+        ]
+        .into_iter()
+        .find_map(|(given, care)| given.then_some(care))
     }
 
     /// The cat formatting options these flags select.
@@ -174,5 +205,23 @@ mod tests {
     fn trust_and_clean_conflict() {
         assert!(Args::try_parse_from(["pussy", "--trust", "--clean"]).is_err());
         assert!(Args::try_parse_from(["pussy", "--check", "--clean"]).is_err());
+    }
+
+    #[test]
+    fn the_cat_is_looked_after_one_way_at_a_time_and_not_with_files() {
+        assert_eq!(parse(&["--feed"]).care(), Some(Care::Feed));
+        assert_eq!(parse(&["--mood", "--mood"]).care(), Some(Care::Mood));
+        assert_eq!(parse(&["file"]).care(), None);
+        assert!(Args::try_parse_from(["pussy", "--feed", "--pet"]).is_err());
+        assert!(Args::try_parse_from(["pussy", "--feed", "file"]).is_err());
+    }
+
+    #[test]
+    fn looking_after_the_cat_is_not_in_the_help() {
+        use clap::CommandFactory as _;
+        let help = Args::command().render_long_help().to_string();
+        for flag in ["--meow", "--feed", "--pet", "--play", "--mood"] {
+            assert!(!help.contains(flag), "{flag} in {help}");
+        }
     }
 }

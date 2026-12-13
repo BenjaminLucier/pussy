@@ -160,6 +160,29 @@ pussy: src/auth.rs: 🙀 coughed up 2 bidi controls (lines 40 and 41)
 
 A few other things are left for you to find.
 
+## Looking after the cat
+
+The cat is a stray until you look after it. `--feed`, `--pet` and `--play` adopt it, and
+`--mood` shows how it's doing:
+
+```console
+$ pussy --mood
+  /\_/\
+ ( -.- )  grumpy: it hissed at 4 files today
+  > ^ <
+  hunger     ███████░░░  fed 9 hours ago
+  loneliness ██░░░░░░░░  petted 5 hours ago
+  boredom    ██████████  played 3 days ago
+  read 212 files on a terminal, hissed at 6 this week
+  adopted 12 days ago
+```
+
+It gets hungry, lonely and bored over time, and hissing puts it in a mood. Once adopted, it
+remembers what it read and hissed at on a terminal, in a small text file: `pussy/cat` under
+`$XDG_STATE_HOME`, or by default `~/Library/Application Support` on macOS, `%LOCALAPPDATA%` on
+Windows and `~/.local/state` elsewhere. Runs in a pipe never touch it, and if it can't be
+written, the cat still works and just forgets. Delete the file and it goes back to being a stray.
+
 ## Something maintained instead
 
 [bat](https://github.com/sharkdp/bat) with `--sanitize=always` covers much of the same ground,

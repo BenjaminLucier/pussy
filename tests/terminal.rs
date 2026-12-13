@@ -15,12 +15,14 @@ const TERMINAL: Env = Env {
     color: false,
     output: None,
     mischief: false,
+    memory: None,
 };
 const PIPE: Env = Env {
     terminal: false,
     color: false,
     output: None,
     mischief: false,
+    memory: None,
 };
 
 struct Run {
@@ -29,13 +31,13 @@ struct Run {
     stderr: String,
 }
 
-fn run(env: Env, flags: &[&str], files: &[&Path]) -> Run {
+fn run(env: &Env, flags: &[&str], files: &[&Path]) -> Run {
     let command_line = std::iter::once(OsString::from("pussy"))
         .chain(flags.iter().map(OsString::from))
         .chain(files.iter().map(|f| f.as_os_str().to_owned()));
     let args = Args::try_parse_from(command_line).expect("valid arguments");
     let (mut out, mut err) = (Vec::new(), Vec::new());
-    let code = pussy::run(&args, &env, &mut out, &mut err);
+    let code = pussy::run(&args, env, &mut out, &mut err);
     Run {
         code,
         stdout: String::from_utf8_lossy(&out).into_owned(),
@@ -57,7 +59,7 @@ const TRICKY: &[u8] =
 fn terminal_output_is_neutralised_and_explained() {
     let dir = tempfile::tempdir().unwrap();
     let file = write(dir.path(), "tricky", TRICKY);
-    let r = run(TERMINAL, &[], &[&file]);
+    let r = run(&TERMINAL, &[], &[&file]);
     assert_eq!(
         r.stdout,
         "echo safe\nrm -rf ~\n␛[1A␛[2Kls\nlet admin = false; /*<RLO> } if (admin) */\n"
@@ -74,7 +76,7 @@ fn terminal_output_is_neutralised_and_explained() {
 fn pipe_output_is_untouched() {
     let dir = tempfile::tempdir().unwrap();
     let file = write(dir.path(), "tricky", TRICKY);
-    let r = run(PIPE, &[], &[&file]);
+    let r = run(&PIPE, &[], &[&file]);
     assert_eq!(r.stdout.as_bytes(), TRICKY);
     assert_eq!(r.stderr, "");
 }
@@ -83,7 +85,7 @@ fn pipe_output_is_untouched() {
 fn trust_is_plain_cat_on_a_terminal() {
     let dir = tempfile::tempdir().unwrap();
     let file = write(dir.path(), "tricky", TRICKY);
-    let r = run(TERMINAL, &["--trust"], &[&file]);
+    let r = run(&TERMINAL, &["--trust"], &[&file]);
     assert_eq!(r.stdout.as_bytes(), TRICKY);
     assert_eq!(r.stderr, "");
 }
@@ -92,7 +94,7 @@ fn trust_is_plain_cat_on_a_terminal() {
 fn clean_neutralises_in_a_pipe_without_styling() {
     let dir = tempfile::tempdir().unwrap();
     let file = write(dir.path(), "tricky", TRICKY);
-    let r = run(PIPE, &["--clean", "--quiet"], &[&file]);
+    let r = run(&PIPE, &["--clean", "--quiet"], &[&file]);
     assert!(r.stdout.contains("␛[2K") && r.stdout.contains("<RLO>"));
     assert!(!r.stdout.contains('\x1b'));
     assert_eq!(r.stderr, "");
@@ -104,7 +106,7 @@ fn clean_text_is_identical_on_a_terminal() {
     let file = corpus.dir.path().join("text");
     let utf8 = "café 日本語 🐈 👨‍👩‍👧 می‌خواهم\r\nend";
     let utf8_file = write(corpus.dir.path(), "clean-utf8", utf8.as_bytes());
-    let r = run(TERMINAL, &[], &[&file, &utf8_file]);
+    let r = run(&TERMINAL, &[], &[&file, &utf8_file]);
     assert_eq!(r.stdout, format!("hello\nworld\n{utf8}"));
     assert_eq!(r.stderr, "");
 }
@@ -114,7 +116,7 @@ fn styling_marks_what_was_neutralised() {
     let dir = tempfile::tempdir().unwrap();
     let file = write(dir.path(), "f", b"a\x1b[31mb");
     let r = run(
-        Env {
+        &Env {
             color: true,
             ..TERMINAL
         },
@@ -128,7 +130,7 @@ fn styling_marks_what_was_neutralised() {
 fn cat_flags_apply_to_the_safe_rendering() {
     let dir = tempfile::tempdir().unwrap();
     let file = write(dir.path(), "f", b"\x1b[2Ka\tb\n\n\n\nc\n");
-    let r = run(TERMINAL, &["-nsT", "-q"], &[&file]);
+    let r = run(&TERMINAL, &["-nsT", "-q"], &[&file]);
     assert_eq!(r.stdout, "     1\t␛[2Ka^Ib\n     2\t\n     3\tc\n");
 }
 
@@ -136,7 +138,7 @@ fn cat_flags_apply_to_the_safe_rendering() {
 fn show_nonprinting_still_explains() {
     let dir = tempfile::tempdir().unwrap();
     let file = write(dir.path(), "f", b"\x1b]52;c;eA==\x07\n");
-    let r = run(TERMINAL, &["-v"], &[&file]);
+    let r = run(&TERMINAL, &["-v"], &[&file]);
     assert_eq!(r.stdout, "^[]52;c;eA==^G\n");
     assert_eq!(
         r.stderr,
@@ -149,7 +151,7 @@ fn several_files_name_each_summary() {
     let dir = tempfile::tempdir().unwrap();
     let a = write(dir.path(), "a b", "x\u{200B}\n".as_bytes());
     let b = write(dir.path(), "plain", b"fine\n");
-    let r = run(TERMINAL, &[], &[&a, &b]);
+    let r = run(&TERMINAL, &[], &[&a, &b]);
     let name = a.display().to_string();
     assert_eq!(
         r.stderr,
@@ -161,7 +163,7 @@ fn several_files_name_each_summary() {
 fn quiet_drops_the_summary() {
     let dir = tempfile::tempdir().unwrap();
     let file = write(dir.path(), "tricky", TRICKY);
-    let r = run(TERMINAL, &["--quiet"], &[&file]);
+    let r = run(&TERMINAL, &["--quiet"], &[&file]);
     assert_eq!(r.stderr, "");
 }
 
@@ -170,7 +172,7 @@ fn binary_is_refused_on_a_terminal() {
     let dir = tempfile::tempdir().unwrap();
     let bin = write(dir.path(), "bin", b"\x7fELF\x00\x01\x1b[2J");
     let text = write(dir.path(), "text", b"after\n");
-    let r = run(TERMINAL, &[], &[&bin, &text]);
+    let r = run(&TERMINAL, &[], &[&bin, &text]);
     assert_eq!(r.stdout, "after\n");
     assert!(
         r.stderr.contains("😼 not eating that: it's a binary file"),
@@ -180,13 +182,13 @@ fn binary_is_refused_on_a_terminal() {
     assert!(r.stderr.contains("--force"));
     assert_eq!(r.code, 0);
 
-    let r = run(TERMINAL, &["-v"], &[&bin]);
+    let r = run(&TERMINAL, &["-v"], &[&bin]);
     assert_eq!(r.stdout, "^?ELF^@^A^[[2J");
 
-    let r = run(TERMINAL, &["--force", "-q"], &[&bin]);
+    let r = run(&TERMINAL, &["--force", "-q"], &[&bin]);
     assert_eq!(r.stdout, "␡ELF␀␁␛[2J");
 
-    let r = run(PIPE, &[], &[&bin]);
+    let r = run(&PIPE, &[], &[&bin]);
     assert_eq!(r.stdout.as_bytes(), b"\x7fELF\x00\x01\x1b[2J");
 }
 
@@ -198,7 +200,7 @@ fn huge_files_are_refused_on_a_terminal() {
         .unwrap()
         .set_len(pussy::HUGE + 1)
         .unwrap();
-    let r = run(TERMINAL, &[], &[&path]);
+    let r = run(&TERMINAL, &[], &[&path]);
     assert_eq!(r.stdout, "");
     assert!(
         r.stderr.contains("😼 too big to swallow (32.0 MiB)"),
@@ -215,10 +217,10 @@ fn check_exits_1_when_anything_is_found() {
     let good = write(dir.path(), "good", "café 🐈\n".as_bytes());
     let bin = write(dir.path(), "bin", b"\x00\x1b[2J");
 
-    let r = run(PIPE, &["--check"], &[&good, &bin]);
+    let r = run(&PIPE, &["--check"], &[&good, &bin]);
     assert_eq!((r.code, r.stdout.as_str(), r.stderr.as_str()), (0, "", ""));
 
-    let r = run(PIPE, &["--check"], &[&good, &bad]);
+    let r = run(&PIPE, &["--check"], &[&good, &bad]);
     assert_eq!(r.code, 1);
     assert_eq!(r.stdout, "");
     // Windows paths have backslashes, so the name is quoted there; only its end is certain.
@@ -230,11 +232,11 @@ fn check_exits_1_when_anything_is_found() {
         r.stderr
     );
 
-    let r = run(TERMINAL, &["--check", "--quiet"], &[&bad]);
+    let r = run(&TERMINAL, &["--check", "--quiet"], &[&bad]);
     assert_eq!((r.code, r.stdout.as_str(), r.stderr.as_str()), (1, "", ""));
 
     let missing = dir.path().join("missing");
-    let r = run(PIPE, &["--check"], &[&bad, &missing]);
+    let r = run(&PIPE, &["--check"], &[&bad, &missing]);
     assert_eq!(r.code, 2);
 }
 
@@ -278,7 +280,7 @@ fn bad_option_exits_1_like_cat() {
 fn error_messages_quote_hostile_names() {
     let dir = tempfile::tempdir().unwrap();
     let name = dir.path().join("x\x1b]0;pwned\x07");
-    let r = run(TERMINAL, &[], &[&name]);
+    let r = run(&TERMINAL, &[], &[&name]);
     assert!(!r.stderr.contains('\x1b'), "{:?}", r.stderr);
     assert!(r.stderr.contains("$'\\033'"), "{:?}", r.stderr);
     assert_eq!(r.code, 1);
@@ -289,14 +291,14 @@ fn errors_are_grumpy_on_a_terminal_and_plain_in_a_pipe() {
     let dir = tempfile::tempdir().unwrap();
     let missing = dir.path().join("missing");
     let name = missing.display().to_string();
-    let r = run(TERMINAL, &[], &[&missing]);
+    let r = run(&TERMINAL, &[], &[&missing]);
     assert!(r.stderr.starts_with("pussy: 😾 "), "{}", r.stderr);
     assert!(
         r.stderr.ends_with(": No such file or directory\n"),
         "{}",
         r.stderr
     );
-    let r = run(PIPE, &[], &[&missing]);
+    let r = run(&PIPE, &[], &[&missing]);
     assert!(!r.stderr.contains('😾'), "{}", r.stderr);
     assert!(r.stderr.contains(&name) || cfg!(windows), "{}", r.stderr);
     assert_eq!(r.code, 1);
@@ -310,7 +312,7 @@ fn a_mischievous_cat_confesses_only_on_a_terminal() {
         mischief: true,
         ..TERMINAL
     };
-    let r = run(playful, &[], &[&file]);
+    let r = run(&playful, &[], &[&file]);
     assert!(
         r.stderr
             .ends_with(", and knocked something off your desk\n"),
@@ -318,7 +320,7 @@ fn a_mischievous_cat_confesses_only_on_a_terminal() {
         r.stderr
     );
     let r = run(
-        Env {
+        &Env {
             mischief: true,
             ..PIPE
         },
@@ -330,7 +332,7 @@ fn a_mischievous_cat_confesses_only_on_a_terminal() {
 
 #[test]
 fn meow() {
-    let r = run(PIPE, &["--meow"], &[]);
+    let r = run(&PIPE, &["--meow"], &[]);
     assert!(r.stdout.contains("meow"), "{}", r.stdout);
     assert_eq!((r.code, r.stderr.as_str()), (0, ""));
 }

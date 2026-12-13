@@ -24,6 +24,7 @@ fn main() -> ExitCode {
         output: if terminal { None } else { FileId::of_stdout() },
         // A random number without a dependency: each process gets fresh random hash keys.
         mischief: RandomState::new().hash_one(()).is_multiple_of(4096),
+        memory: pussy::memory_path(),
     };
     ExitCode::from(pussy::run(
         &args,
