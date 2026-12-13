@@ -14,11 +14,13 @@ const TERMINAL: Env = Env {
     terminal: true,
     color: false,
     output: None,
+    mischief: false,
 };
 const PIPE: Env = Env {
     terminal: false,
     color: false,
     output: None,
+    mischief: false,
 };
 
 struct Run {
@@ -62,7 +64,7 @@ fn terminal_output_is_neutralised_and_explained() {
     );
     assert_eq!(
         r.stderr,
-        "pussy: neutralised 2 escape sequences (line 3 tried to erase line 2), \
+        "pussy: 🙀 hissed at 2 escape sequences (line 3 tried to erase line 2), \
          1 bidi control (line 4)\n"
     );
     assert_eq!(r.code, 0);
@@ -138,7 +140,7 @@ fn show_nonprinting_still_explains() {
     assert_eq!(r.stdout, "^[]52;c;eA==^G\n");
     assert_eq!(
         r.stderr,
-        "pussy: neutralised 1 escape sequence (line 1 tried to write to the clipboard (OSC 52))\n"
+        "pussy: 🙀 hissed at 1 escape sequence (line 1 tried to write to the clipboard (OSC 52))\n"
     );
 }
 
@@ -151,7 +153,7 @@ fn several_files_name_each_summary() {
     let name = a.display().to_string();
     assert_eq!(
         r.stderr,
-        format!("pussy: '{name}': neutralised 1 zero-width character (line 1)\n")
+        format!("pussy: '{name}': 🙀 hissed at 1 invisible character (line 1)\n")
     );
 }
 
@@ -170,7 +172,11 @@ fn binary_is_refused_on_a_terminal() {
     let text = write(dir.path(), "text", b"after\n");
     let r = run(TERMINAL, &[], &[&bin, &text]);
     assert_eq!(r.stdout, "after\n");
-    assert!(r.stderr.contains("binary file not shown"), "{}", r.stderr);
+    assert!(
+        r.stderr.contains("😼 not eating that: it's a binary file"),
+        "{}",
+        r.stderr
+    );
     assert!(r.stderr.contains("--force"));
     assert_eq!(r.code, 0);
 
@@ -195,7 +201,7 @@ fn huge_files_are_refused_on_a_terminal() {
     let r = run(TERMINAL, &[], &[&path]);
     assert_eq!(r.stdout, "");
     assert!(
-        r.stderr.contains("32.0 MiB is a lot for a terminal"),
+        r.stderr.contains("😼 too big to swallow (32.0 MiB)"),
         "{}",
         r.stderr
     );
@@ -217,8 +223,9 @@ fn check_exits_1_when_anything_is_found() {
     assert_eq!(r.stdout, "");
     // Windows paths have backslashes, so the name is quoted there; only its end is certain.
     assert!(
-        r.stderr.starts_with("pussy: ") && r.stderr.contains("bad: found 2 escape sequences")
-            || r.stderr.contains("bad': found 2 escape sequences"),
+        r.stderr.starts_with("pussy: ")
+            && r.stderr.contains("bad: 🙀 coughed up 2 escape sequences")
+            || r.stderr.contains("bad': 🙀 coughed up 2 escape sequences"),
         "{}",
         r.stderr
     );
@@ -275,4 +282,55 @@ fn error_messages_quote_hostile_names() {
     assert!(!r.stderr.contains('\x1b'), "{:?}", r.stderr);
     assert!(r.stderr.contains("$'\\033'"), "{:?}", r.stderr);
     assert_eq!(r.code, 1);
+}
+
+#[test]
+fn errors_are_grumpy_on_a_terminal_and_plain_in_a_pipe() {
+    let dir = tempfile::tempdir().unwrap();
+    let missing = dir.path().join("missing");
+    let name = missing.display().to_string();
+    let r = run(TERMINAL, &[], &[&missing]);
+    assert!(r.stderr.starts_with("pussy: 😾 "), "{}", r.stderr);
+    assert!(
+        r.stderr.ends_with(": No such file or directory\n"),
+        "{}",
+        r.stderr
+    );
+    let r = run(PIPE, &[], &[&missing]);
+    assert!(!r.stderr.contains('😾'), "{}", r.stderr);
+    assert!(r.stderr.contains(&name) || cfg!(windows), "{}", r.stderr);
+    assert_eq!(r.code, 1);
+}
+
+#[test]
+fn a_mischievous_cat_confesses_only_on_a_terminal() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = write(dir.path(), "tricky", TRICKY);
+    let playful = Env {
+        mischief: true,
+        ..TERMINAL
+    };
+    let r = run(playful, &[], &[&file]);
+    assert!(
+        r.stderr
+            .ends_with(", and knocked something off your desk\n"),
+        "{}",
+        r.stderr
+    );
+    let r = run(
+        Env {
+            mischief: true,
+            ..PIPE
+        },
+        &["--check"],
+        &[&file],
+    );
+    assert!(!r.stderr.contains("desk"), "{}", r.stderr);
+}
+
+#[test]
+fn meow() {
+    let r = run(PIPE, &["--meow"], &[]);
+    assert!(r.stdout.contains("meow"), "{}", r.stdout);
+    assert_eq!((r.code, r.stderr.as_str()), (0, ""));
 }

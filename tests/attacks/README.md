@@ -15,4 +15,5 @@ GitHub warns that these files contain hidden or bidirectional Unicode. That's th
 | `hyperlink.md` | An OSC 8 link whose text is one address and whose target is another | The safe-looking address |
 | `trojan-source.js` | Bidi controls make a comment look like code ([Trojan Source](https://trojansource.codes/)) | An `if` guarding the admin line, which is really inside a comment |
 | `zero-width.py` | A zero-width space inside `"admin"`, so the comparison never matches | `"admin"` |
+| `emoji-smuggling.txt` | A message hidden one byte per variation selector after an emoji | A thank-you with a smiley |
 | `prompt-injection.md` | Instructions for an AI model in invisible Unicode tag characters | A request to summarise some notes |

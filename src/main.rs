@@ -1,6 +1,7 @@
 //! The `pussy` command: reads its arguments and where its output goes, then runs
 //! [`pussy::run`].
 
+use std::hash::{BuildHasher as _, RandomState};
 use std::io::{self, IsTerminal as _};
 use std::process::ExitCode;
 
@@ -21,6 +22,8 @@ fn main() -> ExitCode {
         terminal,
         color: !args.no_color(),
         output: if terminal { None } else { FileId::of_stdout() },
+        // A random number without a dependency: each process gets fresh random hash keys.
+        mischief: RandomState::new().hash_one(()).is_multiple_of(4096),
     };
     ExitCode::from(pussy::run(
         &args,

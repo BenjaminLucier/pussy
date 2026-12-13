@@ -4,7 +4,7 @@
 use std::ffi::OsStr;
 use std::fmt::Write as _;
 
-use crate::sanitize::{deceptive, is_tag};
+use crate::sanitize::ignorable;
 
 /// Characters that never need quoting, as in GNU's `shell-escape` style.
 fn plain(c: char) -> bool {
@@ -13,12 +13,12 @@ fn plain(c: char) -> bool {
         || (!c.is_ascii() && !c.is_control() && !c.is_whitespace() && !special(c))
 }
 
-/// Characters shown as `$'\NNN'` escapes: controls and deceptive Unicode.
+/// Characters shown as `$'\NNN'` escapes: controls and invisible Unicode.
 fn special(c: char) -> bool {
-    c.is_control() || deceptive(c).is_some() || is_tag(c)
+    c.is_control() || ignorable(c)
 }
 
-/// Quotes `name` for a message, as GNU cat would (and escaping deceptive Unicode, which GNU
+/// Quotes `name` for a message, as GNU cat would (and escaping invisible Unicode, which GNU
 /// doesn't).
 pub(crate) fn quote(name: &OsStr) -> String {
     let name = name.to_string_lossy();

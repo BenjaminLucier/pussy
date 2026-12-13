@@ -143,17 +143,17 @@ mod tests {
     fn plain_lines_are_listed_and_capped() {
         let found: Vec<Finding> = [1, 2, 2, 5, 9, 12]
             .iter()
-            .map(|&l| finding(Group::ZeroWidth, l, &[]))
+            .map(|&l| finding(Group::Invisible, l, &[]))
             .collect();
         assert_eq!(
             describe(&found).unwrap(),
-            "6 zero-width characters (lines 1, 2, 5 and 2 more)"
+            "6 invisible characters (lines 1, 2, 5 and 2 more)"
         );
         let found: Vec<Finding> = [4, 7]
             .iter()
-            .map(|&l| finding(Group::SoftHyphen, l, &[]))
+            .map(|&l| finding(Group::Bidi, l, &[]))
             .collect();
-        assert_eq!(describe(&found).unwrap(), "2 soft hyphens (lines 4 and 7)");
+        assert_eq!(describe(&found).unwrap(), "2 bidi controls (lines 4 and 7)");
     }
 
     #[test]
