@@ -32,7 +32,16 @@ pub struct Env {
     pub color: bool,
     /// Standard output is this regular file, for the "input file is output file" check.
     pub output: Option<FileId>,
+    /// The cat is feeling playful: a summary on a terminal ends with a confession. `main` rolls
+    /// for it, about one run in 4096.
+    pub mischief: bool,
 }
+
+/// What `pussy --meow` prints.
+const MEOW: &str = r" /\_/\
+( o.o )  meow
+ > ^ <
+";
 
 /// A file's identity: its device and inode.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -149,6 +158,12 @@ impl Input {
 /// Prints `args.files` to `stdout` as the arguments and `env` say, writes messages to
 /// `stderr`, and returns the exit code.
 pub fn run(args: &Args, env: &Env, stdout: &mut impl Write, stderr: &mut impl Write) -> u8 {
+    if args.meow {
+        return match stdout.write_all(MEOW.as_bytes()) {
+            Ok(()) => 0,
+            Err(e) => write_failure(&e, stderr),
+        };
+    }
     let mode = if args.check {
         Mode::Check
     } else if args.trust || (!env.terminal && !args.clean) {
@@ -174,6 +189,8 @@ pub fn run(args: &Args, env: &Env, stdout: &mut impl Write, stderr: &mut impl Wr
         formatted: Vec::new(),
     };
 
+    // On a terminal, errors come from a grumpy cat; anywhere else they read exactly like cat's.
+    let grumpy = if env.terminal { "😾 " } else { "" };
     let mut failed = false;
     let mut reports = Vec::new();
     for name in &names {
@@ -181,7 +198,11 @@ pub fn run(args: &Args, env: &Env, stdout: &mut impl Write, stderr: &mut impl Wr
         let mut input = match Input::open(name) {
             Ok(input) => input,
             Err(e) => {
-                let _ = writeln!(stderr, "pussy: {shown}: {}", describe_open(name, &e));
+                let _ = writeln!(
+                    stderr,
+                    "pussy: {grumpy}{shown}: {}",
+                    describe_open(name, &e)
+                );
                 failed = true;
                 continue;
             }
@@ -193,7 +214,7 @@ pub fn run(args: &Args, env: &Env, stdout: &mut impl Write, stderr: &mut impl Wr
             && FileId::of(m) == Some(output)
             && input.position() < m.len()
         {
-            let _ = writeln!(stderr, "pussy: {shown}: input file is output file");
+            let _ = writeln!(stderr, "pussy: {grumpy}{shown}: input file is output file");
             failed = true;
             continue;
         }
@@ -205,10 +226,10 @@ pub fn run(args: &Args, env: &Env, stdout: &mut impl Write, stderr: &mut impl Wr
                 }
             }
             Ok(Outcome::Refused(why)) => {
-                let _ = writeln!(stderr, "pussy: {shown}: {why}");
+                let _ = writeln!(stderr, "pussy: {shown}: 😼 {why}");
             }
             Err(Failure::Read(e)) => {
-                let _ = writeln!(stderr, "pussy: {shown}: {}", describe_io(&e));
+                let _ = writeln!(stderr, "pussy: {grumpy}{shown}: {}", describe_io(&e));
                 failed = true;
             }
             Err(Failure::Write(e)) => return write_failure(&e, stderr),
@@ -221,26 +242,42 @@ pub fn run(args: &Args, env: &Env, stdout: &mut impl Write, stderr: &mut impl Wr
     }
 
     if !args.quiet {
-        let verb = if mode == Mode::Check {
-            "found"
-        } else {
-            "neutralised"
-        };
-        for (shown, findings) in &reports {
-            if let Some(summary) = report::describe(findings) {
-                let _ = if names.len() > 1 {
-                    writeln!(stderr, "pussy: {shown}: {verb} {summary}")
-                } else {
-                    writeln!(stderr, "pussy: {verb} {summary}")
-                };
-            }
-        }
+        summarise(&reports, names.len() > 1, mode, env, stderr);
     }
 
     match mode {
         Mode::Check if failed => 2,
         Mode::Check if !reports.is_empty() => 1,
         _ => u8::from(failed),
+    }
+}
+
+/// One line per file on what the cat hissed at (or, under `--check`, coughed up).
+fn summarise(
+    reports: &[(String, Vec<Finding>)],
+    name_files: bool,
+    mode: Mode,
+    env: &Env,
+    stderr: &mut impl Write,
+) {
+    let verb = if mode == Mode::Check {
+        "coughed up"
+    } else {
+        "hissed at"
+    };
+    let confession = if env.mischief && env.terminal && mode != Mode::Check {
+        ", and knocked something off your desk"
+    } else {
+        ""
+    };
+    for (shown, findings) in reports {
+        if let Some(summary) = report::describe(findings) {
+            let _ = if name_files {
+                writeln!(stderr, "pussy: {shown}: 🙀 {verb} {summary}{confession}")
+            } else {
+                writeln!(stderr, "pussy: 🙀 {verb} {summary}{confession}")
+            };
+        }
     }
 }
 
@@ -266,8 +303,8 @@ impl Printer<'_> {
         let guard = matches!(self.mode, Mode::Safe { terminal: true }) && !self.args.force;
         if guard && let Some(size) = size.filter(|&s| s > HUGE) {
             return Ok(Outcome::Refused(format!(
-                "not shown: {} is a lot for a terminal; use --force to show it anyway, or page \
-                 it with: pussy --clean {shown} | less",
+                "too big to swallow ({}); --force shows it anyway, or page it with: \
+                 pussy --clean {shown} | less",
                 human_size(size)
             )));
         }
@@ -290,8 +327,8 @@ impl Printer<'_> {
                 }
                 if guard && !options.show_nonprinting {
                     return Ok(Outcome::Refused(
-                        "binary file not shown (it contains NUL bytes); use -v to see it \
-                         escaped, or --force to show it anyway"
+                        "not eating that: it's a binary file (it has NUL bytes); -v shows it \
+                         escaped, --force shows it anyway"
                             .to_owned(),
                     ));
                 }

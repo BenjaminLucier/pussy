@@ -53,7 +53,7 @@ fn byte_order_mark_at_the_start_is_fine() {
 fn byte_order_mark_later_is_zero_width() {
     let (out, found) = run("a\u{FEFF}b".as_bytes());
     assert_eq!(out, "a<BOM>b");
-    assert_eq!(groups(&found), [(Group::ZeroWidth, 1)]);
+    assert_eq!(groups(&found), [(Group::Invisible, 1)]);
 }
 
 #[test]
@@ -119,10 +119,26 @@ fn osc52_clipboard_write_and_read() {
 }
 
 #[test]
-fn title_change() {
-    let (out, found) = run(b"\x1b]0;totally legit\x1b\\text");
-    assert_eq!(out, "␛]0;totally legit␛\\text");
-    assert_eq!(notes(&found), ["line 1 tried to set the window title"]);
+fn other_sequences_are_shown_and_counted_without_a_note() {
+    for input in [
+        &b"\x1b]0;totally legit\x1b\\"[..],
+        b"\x1b]1337;File=inline=1:AAAA\x07",
+        b"\x1b_Gf=100;AAAA\x1b\\",
+        b"\x1bc",
+        b"\x1b(0",
+        b"\x1b[?1049h",
+        b"\x1b]9;hello\x07",
+        b"\x1b]4;1;rgb:ff/00/00\x07",
+    ] {
+        let (out, found) = run(input);
+        assert!(
+            out.starts_with('␛') && !out.contains('\x1b'),
+            "{input:?}: {out}"
+        );
+        assert!(!found.is_empty(), "{input:?}");
+        assert!(found.iter().all(|f| f.group == Group::Escape), "{input:?}");
+        assert_eq!(notes(&found), [""; 0], "{input:?}");
+    }
 }
 
 #[test]
@@ -151,36 +167,6 @@ fn terminal_queries_inject_input() {
             "{input:?}"
         );
     }
-}
-
-#[test]
-fn iterm2_and_tmux_passthrough() {
-    let (_, found) = run(b"\x1b]1337;File=inline=1:AAAA\x07");
-    assert_eq!(notes(&found), ["line 1 sent an iTerm2 command (OSC 1337)"]);
-    let (_, found) = run(b"\x1bPtmux;\x1b\x1b]52;c;eA==\x07\x1b\\");
-    assert!(
-        notes(&found).iter().any(|n| n.contains("through tmux")),
-        "{found:?}"
-    );
-}
-
-#[test]
-fn apc_is_named() {
-    let (out, found) = run(b"\x1b_Gf=100;AAAA\x1b\\after");
-    assert_eq!(out, "␛_Gf=100;AAAA␛\\after");
-    assert!(notes(&found)[0].contains("APC"));
-}
-
-#[test]
-fn reset_and_charset() {
-    let (_, found) = run(b"\x1bc\x1b(0lqk\x1b(B");
-    assert_eq!(
-        notes(&found),
-        [
-            "line 1 tried to reset the terminal",
-            "line 1 switched the character set"
-        ]
-    );
 }
 
 #[test]
@@ -278,7 +264,7 @@ fn zero_width_characters() {
     ] {
         let (out, found) = run(format!("admin{c}\n").as_bytes());
         assert_eq!(out, format!("admin<{name}>\n"));
-        assert_eq!(groups(&found), [(Group::ZeroWidth, 1)], "{name}");
+        assert_eq!(groups(&found), [(Group::Invisible, 1)], "{name}");
     }
     // A joiner between ASCII letters is suspicious even though it sits between letters.
     let (out, _) = run("pay\u{200D}pal".as_bytes());
@@ -289,10 +275,56 @@ fn zero_width_characters() {
 }
 
 #[test]
+fn every_default_ignorable_is_shown() {
+    for c in [
+        '\u{034F}',
+        '\u{115F}',
+        '\u{17B4}',
+        '\u{180E}',
+        '\u{2061}',
+        '\u{2064}',
+        '\u{206F}',
+        '\u{3164}',
+        '\u{FFA0}',
+        '\u{FFF0}',
+        '\u{1BCA0}',
+        '\u{1D173}',
+        '\u{E0200}',
+        '\u{E0FFF}',
+    ] {
+        let (out, found) = run(format!("a{c}b").as_bytes());
+        assert_eq!(out, format!("a<U+{:04X}>b", u32::from(c)), "{c:?}");
+        assert_eq!(groups(&found), [(Group::Invisible, 1)], "{c:?}");
+    }
+}
+
+#[test]
+fn one_variation_selector_after_a_visible_character_passes() {
+    for text in ["❤\u{FE0F}", "1\u{FE0F}\u{20E3}", "葛\u{E0100}", "ᠠ\u{180B}"] {
+        let (out, found) = run(text.as_bytes());
+        assert_eq!(out, text);
+        assert_eq!(found, []);
+    }
+}
+
+#[test]
+fn a_run_of_variation_selectors_is_shown() {
+    // Emoji smuggling: one byte of a hidden message in each selector after an emoji.
+    let (out, found) = run("😀\u{FE0F}\u{E0151}\u{E0158}\n".as_bytes());
+    assert_eq!(out, "😀\u{FE0F}<VS98><VS105>\n");
+    assert_eq!(
+        groups(&found),
+        [(Group::Invisible, 1), (Group::Invisible, 1)]
+    );
+    let (out, _) = run(" \u{FE0F}".as_bytes());
+    assert_eq!(out, " <VS16>");
+}
+
+#[test]
 fn soft_hyphen() {
     let (out, found) = run("pass\u{AD}word".as_bytes());
     assert_eq!(out, "pass<SHY>word");
-    assert_eq!(groups(&found), [(Group::SoftHyphen, 1)]);
+    assert_eq!(groups(&found), [(Group::Invisible, 1)]);
 }
 
 #[test]

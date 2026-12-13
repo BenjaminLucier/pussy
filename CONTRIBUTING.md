@@ -20,7 +20,7 @@ pussy builds with stable Rust and supports Rust 1.88 and later (`rust-version` i
 
 ```sh
 cargo build
-cargo run -- README.md           # on a terminal: neutralised, with a summary
+cargo run -- README.md           # on a terminal: checked, with a summary
 cargo run -- README.md | cat     # in a pipe: exactly what cat writes
 just check                       # everything CI checks
 ```
@@ -31,8 +31,11 @@ The byte-for-byte tests compare pussy with the system's cat over a fixture corpu
 files at once; with BSD cat, only the flags it shares.
 `just test-gnu` runs them in a Linux container against GNU cat.
 
-A new trick to catch goes in `src/sanitize.rs`, with a test in `src/sanitize/tests.rs` that
-shows the input, what is shown instead, and the summary's wording. Plain text, accents and
+What gets shown is decided by two rules in `src/sanitize.rs` (bytes the terminal acts on, and
+Unicode's default-ignorable characters), not by a list of tricks, so a new trick is usually
+caught already. Explanations in the summary are kept to a few well-known tricks on purpose;
+add one only for something that hides text or acts on your behalf, with a test in
+`src/sanitize/tests.rs` that shows the input, what is shown instead, and the wording. Plain text, accents and
 emoji must keep passing through untouched (`clean_text_passes_untouched`).
 
 ## Checks
@@ -65,9 +68,8 @@ checks that it is a Conventional Commit.
 
 ## Releasing
 
-Not in use: pussy isn't published, and the release workflow fails until crates.io trusted
-publishing is set up. Kept for the record. Versions follow [Semantic Versioning](https://semver.org), and releases
-are automated with [release-plz](https://release-plz.dev) from the commit messages on `main`.
+Versions follow [Semantic Versioning](https://semver.org), and releases are automated with
+[release-plz](https://release-plz.dev) from the commit messages on `main`.
 
 1. Each push to `main` that includes a `feat`, `fix` or `perf` commit opens or updates a
    release PR. It bumps `version` in `Cargo.toml` and `Cargo.lock` and adds the new
@@ -78,7 +80,7 @@ The [release workflow](.github/workflows/release.yml) takes it from there. It pu
 crate to crates.io, tags the commit (`vX.Y.Z`) and creates a draft GitHub Release, builds the
 binaries into it, publishes the release, updates the
 [Homebrew tap](https://github.com/BenjaminLucier/homebrew-tap), and installs the result through
-Homebrew to check it. A pre-release version skips Homebrew. The very first version (0.1.0) is
+Homebrew to check it. A pre-release version skips Homebrew. The very first version (0.0.1) was
 published by hand, since crates.io trusted publishing can only be set up for a crate that
 exists.
 

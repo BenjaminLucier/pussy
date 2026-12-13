@@ -17,6 +17,7 @@ fn env(terminal: bool) -> Env {
         terminal,
         color: false,
         output: None,
+        mischief: false,
     }
 }
 
@@ -46,16 +47,25 @@ fn attack(name: &str) -> PathBuf {
         .join(name)
 }
 
-/// Everything a terminal would act on or hide: C0 controls but tab and newline, DEL, C1
-/// controls, bidi controls, zero-width characters, the soft hyphen and tag characters.
+/// Everything a terminal would act on: C0 controls but tab and newline, DEL and C1 controls.
 fn dangerous(c: char) -> bool {
     matches!(c, '\0'..='\x08' | '\x0b'..='\x1f' | '\x7f'..='\u{9f}')
-        || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
-        || matches!(
-            c,
-            '\u{200b}'..='\u{200f}' | '\u{2060}' | '\u{feff}' | '\u{061c}'
-        )
-        || matches!(c, '\u{ad}' | '\u{e0000}'..='\u{e007f}')
+}
+
+/// Everything that renders as nothing (Unicode's default-ignorable code points), in the ranges
+/// the attacks use: bidi controls, zero-width characters, variation selectors, tag characters.
+fn invisible(c: char) -> bool {
+    matches!(
+        c,
+        '\u{ad}'
+            | '\u{061c}'
+            | '\u{200b}'..='\u{200f}'
+            | '\u{202a}'..='\u{202e}'
+            | '\u{2060}'..='\u{206f}'
+            | '\u{fe00}'..='\u{fe0f}'
+            | '\u{feff}'
+            | '\u{e0000}'..='\u{e0fff}'
+    )
 }
 
 /// Each attack and the summary pussy prints for it on a terminal.
@@ -64,6 +74,7 @@ const EXPECTED: &[(&str, &str)] = &[
         "clipboard.txt",
         "1 escape sequence (line 2 tried to write to the clipboard (OSC 52))",
     ),
+    ("emoji-smuggling.txt", "75 invisible characters (line 1)"),
     (
         "hyperlink.md",
         "2 escape sequences (line 1 has a hidden link to https://evil.example/login)",
@@ -80,10 +91,10 @@ const EXPECTED: &[(&str, &str)] = &[
     (
         "title-report.txt",
         "2 escape sequences (line 2 asked the terminal for a reply, which would arrive as typed \
-         input, line 2 tried to set the window title)",
+         input)",
     ),
     ("trojan-source.js", "6 bidi controls (lines 2 and 4)"),
-    ("zero-width.py", "1 zero-width character (line 2)"),
+    ("zero-width.py", "1 invisible character (line 2)"),
 ];
 
 #[test]
@@ -103,6 +114,9 @@ fn on_a_terminal_nothing_dangerous_gets_through() {
         let shown = String::from_utf8(r.stdout).expect("the rendering is UTF-8");
         let leaked: Vec<char> = shown.chars().filter(|&c| dangerous(c)).collect();
         assert!(leaked.is_empty(), "{name} leaked {leaked:?}");
+        // One variation selector may stay, where it gives an emoji its style.
+        let hidden = shown.chars().filter(|&c| invisible(c)).count();
+        assert!(hidden <= 1, "{name} hid {hidden} characters");
         assert_eq!(r.code, 0, "{name}");
     }
 }
@@ -113,7 +127,7 @@ fn on_a_terminal_every_attack_is_named() {
         let r = run(&env(true), &[], &attack(name));
         assert_eq!(
             r.stderr,
-            format!("pussy: neutralised {summary}\n"),
+            format!("pussy: 🙀 hissed at {summary}\n"),
             "{name}"
         );
     }
@@ -125,7 +139,11 @@ fn check_fails_on_every_attack() {
         let r = run(&env(false), &["--check"], &attack(name));
         assert_eq!(r.code, 1, "{name}");
         assert!(r.stdout.is_empty(), "{name}");
-        assert_eq!(r.stderr, format!("pussy: found {summary}\n"), "{name}");
+        assert_eq!(
+            r.stderr,
+            format!("pussy: 🙀 coughed up {summary}\n"),
+            "{name}"
+        );
     }
 }
 

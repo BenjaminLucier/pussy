@@ -6,13 +6,28 @@ use clap::{ArgAction, Parser};
 
 use crate::format::Options;
 
+/// What `--version` prints after the name (`-V` prints the bare version).
+const LONG_VERSION: &str = concat!(
+    env!("CARGO_PKG_VERSION"),
+    r"
+  /\_/\
+ ( o.o )  a cat that looks before it leaps
+  > ^ <"
+);
+
 /// Concatenate files to standard output, exactly like cat when piped, and safely on a terminal.
 ///
 /// When standard output is a pipe or a file, the output is byte for byte what cat would write.
-/// When it is a terminal, escape sequences, control characters and deceptive Unicode are shown
-/// instead of obeyed, and a one-line summary on standard error says what was found.
+/// When it is a terminal, escape sequences, control characters and invisible Unicode are shown
+/// instead of obeyed, and a one-line summary on standard error says what the cat hissed at.
 #[derive(Debug, Parser)]
-#[command(name = "pussy", version, about, args_override_self = true)]
+#[command(
+    name = "pussy",
+    version,
+    long_version = LONG_VERSION,
+    about,
+    args_override_self = true
+)]
 #[expect(
     clippy::struct_excessive_bools,
     reason = "each flag is a separate cat option, as cat itself has them"
@@ -90,6 +105,10 @@ pub struct Args {
     #[arg(long, env = "NO_COLOR", value_name = "ANY", num_args = 0..=1,
         require_equals = true, default_missing_value = "1")]
     pub no_color: Option<OsString>,
+
+    /// Meow.
+    #[arg(long, hide = true)]
+    pub meow: bool,
 }
 
 impl Args {

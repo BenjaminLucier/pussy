@@ -1,18 +1,23 @@
-//! The terminal guard: shows terminal-active bytes and deceptive Unicode instead of passing them
-//! to the terminal, and records what each one would have done.
+//! The terminal guard: shows terminal-active bytes and invisible Unicode instead of passing them
+//! to the terminal, and says what some of them would have done.
 //!
-//! Plain text, accents and emoji pass through untouched, byte for byte. What is neutralised:
+//! What is shown is decided by two rules, not by a list of known tricks:
 //!
-//! - escape sequences (CSI, OSC, DCS, APC, PM, SOS and two-byte ESC sequences), parsed with
-//!   `vte`, the parser Alacritty uses, and shown as `␛[2K` in a dim style;
-//! - C0 controls other than tab, newline and a carriage return before a newline, DEL, and C1
-//!   controls, shown as control pictures (`␈`, `␍`) or `<U+009B>`;
-//! - the twelve bidi controls (Trojan Source), zero-width characters, the soft hyphen, and
-//!   Unicode tag characters, shown as `<RLO>`, `<ZWSP>`, `<SHY>` and `<tags:hidden text>`.
+//! - every byte a terminal acts on rather than prints: escape sequences (parsed with `vte`, the
+//!   parser Alacritty uses, and shown dim as `␛[2K`), C0 controls other than tab, newline and
+//!   the CR of a CRLF, DEL, and C1 controls (shown as `␈`, `␍` or `<U+009B>`);
+//! - every character Unicode calls default-ignorable, which renders as nothing: bidi controls,
+//!   zero-width characters, the soft hyphen, variation selectors, tag characters and the rest,
+//!   shown as `<RLO>`, `<ZWSP>`, `<VS17>` or `<tags:hidden text>`.
 //!
-//! Zero-width joiners between two non-ASCII letters or emoji (Persian, Indic scripts, emoji
-//! sequences), a byte order mark at the very start, and tag characters that spell a flag after
-//! U+1F3F4 (the Scotland and Wales flags) are legitimate and pass through.
+//! Some invisible characters do a job in ordinary text, and pass where they do it: a joiner
+//! between two non-ASCII letters or emoji (Persian, Indic scripts, 👨‍👩‍👧), one variation selector
+//! after a visible character (❤️), a byte order mark at the very start, and tag characters that
+//! spell a flag after U+1F3F4 (🏴󠁧󠁢󠁳󠁣󠁴󠁿).
+//!
+//! What each one would have done is explained only for the tricks that matter most: hiding or
+//! erasing text, the clipboard, making the terminal type a reply, links that go elsewhere, and
+//! text hidden in tag characters. Everything else is still shown, and counted.
 
 use std::fmt::Write as _;
 
@@ -27,18 +32,16 @@ pub(crate) enum Group {
     Escape,
     Control,
     Bidi,
-    ZeroWidth,
-    SoftHyphen,
+    Invisible,
     Tag,
 }
 
 impl Group {
-    pub(crate) const ALL: [Group; 6] = [
+    pub(crate) const ALL: [Group; 5] = [
         Group::Escape,
         Group::Control,
         Group::Bidi,
-        Group::ZeroWidth,
-        Group::SoftHyphen,
+        Group::Invisible,
         Group::Tag,
     ];
 
@@ -51,10 +54,8 @@ impl Group {
             Group::Control => "control characters",
             Group::Bidi if one => "bidi control",
             Group::Bidi => "bidi controls",
-            Group::ZeroWidth if one => "zero-width character",
-            Group::ZeroWidth => "zero-width characters",
-            Group::SoftHyphen if one => "soft hyphen",
-            Group::SoftHyphen => "soft hyphens",
+            Group::Invisible if one => "invisible character",
+            Group::Invisible => "invisible characters",
             Group::Tag if one => "tag character",
             Group::Tag => "tag characters",
         }
@@ -88,30 +89,84 @@ pub(crate) struct Finding {
     pub notes: Vec<Note>,
 }
 
-/// A deceptive character's group and the short name it is shown by.
-pub(crate) fn deceptive(c: char) -> Option<(Group, &'static str)> {
-    let found = match c {
-        '\u{202A}' => (Group::Bidi, "LRE"),
-        '\u{202B}' => (Group::Bidi, "RLE"),
-        '\u{202C}' => (Group::Bidi, "PDF"),
-        '\u{202D}' => (Group::Bidi, "LRO"),
-        '\u{202E}' => (Group::Bidi, "RLO"),
-        '\u{2066}' => (Group::Bidi, "LRI"),
-        '\u{2067}' => (Group::Bidi, "RLI"),
-        '\u{2068}' => (Group::Bidi, "FSI"),
-        '\u{2069}' => (Group::Bidi, "PDI"),
-        '\u{200E}' => (Group::Bidi, "LRM"),
-        '\u{200F}' => (Group::Bidi, "RLM"),
-        '\u{061C}' => (Group::Bidi, "ALM"),
-        '\u{200B}' => (Group::ZeroWidth, "ZWSP"),
-        '\u{200C}' => (Group::ZeroWidth, "ZWNJ"),
-        '\u{200D}' => (Group::ZeroWidth, "ZWJ"),
-        '\u{2060}' => (Group::ZeroWidth, "WJ"),
-        '\u{FEFF}' => (Group::ZeroWidth, "BOM"),
-        '\u{00AD}' => (Group::SoftHyphen, "SHY"),
-        _ => return None,
-    };
-    Some(found)
+/// Unicode's `Default_Ignorable_Code_Point` property (`DerivedCoreProperties.txt`): characters
+/// a renderer shows as nothing at all. The unassigned code points in these ranges are reserved
+/// for more of the same, so the list is complete for future Unicode versions too.
+const IGNORABLE: &[(char, char)] = &[
+    ('\u{00AD}', '\u{00AD}'),
+    ('\u{034F}', '\u{034F}'),
+    ('\u{061C}', '\u{061C}'),
+    ('\u{115F}', '\u{1160}'),
+    ('\u{17B4}', '\u{17B5}'),
+    ('\u{180B}', '\u{180F}'),
+    ('\u{200B}', '\u{200F}'),
+    ('\u{202A}', '\u{202E}'),
+    ('\u{2060}', '\u{206F}'),
+    ('\u{3164}', '\u{3164}'),
+    ('\u{FE00}', '\u{FE0F}'),
+    ('\u{FEFF}', '\u{FEFF}'),
+    ('\u{FFA0}', '\u{FFA0}'),
+    ('\u{FFF0}', '\u{FFF8}'),
+    ('\u{1BCA0}', '\u{1BCA3}'),
+    ('\u{1D173}', '\u{1D17A}'),
+    ('\u{E0000}', '\u{E0FFF}'),
+];
+
+/// Whether a renderer would show `c` as nothing.
+pub(crate) fn ignorable(c: char) -> bool {
+    IGNORABLE.iter().any(|&(lo, hi)| (lo..=hi).contains(&c))
+}
+
+/// An invisible character's group and the name it is shown by, or `None` for visible ones.
+/// Tag characters are handled apart, since a run of them spells hidden text.
+pub(crate) fn invisible(c: char) -> Option<(Group, String)> {
+    let bidi = |name: &str| Some((Group::Bidi, name.to_owned()));
+    match c {
+        '\u{202A}' => bidi("LRE"),
+        '\u{202B}' => bidi("RLE"),
+        '\u{202C}' => bidi("PDF"),
+        '\u{202D}' => bidi("LRO"),
+        '\u{202E}' => bidi("RLO"),
+        '\u{2066}' => bidi("LRI"),
+        '\u{2067}' => bidi("RLI"),
+        '\u{2068}' => bidi("FSI"),
+        '\u{2069}' => bidi("PDI"),
+        '\u{200E}' => bidi("LRM"),
+        '\u{200F}' => bidi("RLM"),
+        '\u{061C}' => bidi("ALM"),
+        _ if !ignorable(c) => None,
+        _ => {
+            let name = match c {
+                '\u{200B}' => "ZWSP".to_owned(),
+                '\u{200C}' => "ZWNJ".to_owned(),
+                '\u{200D}' => "ZWJ".to_owned(),
+                '\u{2060}' => "WJ".to_owned(),
+                '\u{FEFF}' => "BOM".to_owned(),
+                '\u{00AD}' => "SHY".to_owned(),
+                _ => match variation_selector(c) {
+                    Some(n) => format!("VS{n}"),
+                    None => format!("U+{:04X}", u32::from(c)),
+                },
+            };
+            Some((Group::Invisible, name))
+        }
+    }
+}
+
+/// The number of a variation selector, VS1 to VS256.
+fn variation_selector(c: char) -> Option<u32> {
+    let c = u32::from(c);
+    match c {
+        0xFE00..=0xFE0F => Some(c - 0xFE00 + 1),
+        0xE0100..=0xE01EF => Some(c - 0xE0100 + 17),
+        _ => None,
+    }
+}
+
+/// Selectors that pick a glyph for the character before them: emoji or text style (❤️),
+/// CJK ideograph variants, Mongolian letter forms.
+fn is_selector(c: char) -> bool {
+    variation_selector(c).is_some() || matches!(c, '\u{180B}'..='\u{180D}' | '\u{180F}')
 }
 
 pub(crate) fn is_tag(c: char) -> bool {
@@ -153,8 +208,6 @@ struct Seq {
     notes: Vec<Note>,
     /// A dispatch named what it is.
     known: bool,
-    /// An OSC or DCS string ended with ESC; a `\` completes the string terminator.
-    expect_st: bool,
     dcs: Option<(Vec<u8>, char)>,
     recent: Vec<u8>,
 }
@@ -386,9 +439,19 @@ impl Sanitizer {
             self.find(Group::Control, 1, Vec::new());
             return;
         }
-        match deceptive(c) {
+        match invisible(c) {
+            None => {
+                self.prev = Some(c);
+                push_char(c, out);
+            }
             Some(_) if c == '\u{FEFF}' && self.utf8.start == 0 => {
                 // A byte order mark at the start of the file is just that.
+                push_char(c, out);
+            }
+            Some(_) if is_selector(c) && self.prev.is_some_and(selectable) => {
+                // One selector after a visible character picks its glyph (❤️); a second in a
+                // row selects nothing, and a run of them can carry hidden data.
+                self.prev = Some(c);
                 push_char(c, out);
             }
             Some(_) if c == '\u{200C}' || c == '\u{200D}' => {
@@ -403,10 +466,6 @@ impl Sanitizer {
                 self.prev = None;
                 self.marker(&format!("<{name}>"), out);
                 self.find(group, 1, Vec::new());
-            }
-            None => {
-                self.prev = Some(c);
-                push_char(c, out);
             }
         }
     }
@@ -424,7 +483,7 @@ impl Sanitizer {
                     self.prev = None;
                     self.marker(&format!("<{name}>"), out);
                     self.findings.push(Finding {
-                        group: Group::ZeroWidth,
+                        group: Group::Invisible,
                         line,
                         count: 1,
                         notes: Vec::new(),
@@ -560,7 +619,6 @@ impl Sanitizer {
                     let seq = self.seq.as_mut().expect("in a sequence");
                     classify_dcs(seq);
                     seq.known = true;
-                    seq.expect_st = true;
                 }
                 Event::Osc { params, bell } => {
                     let seq = self.seq.as_mut().expect("in a sequence");
@@ -568,8 +626,6 @@ impl Sanitizer {
                     seq.known = true;
                     if bell {
                         self.end_seq(out, "");
-                    } else {
-                        seq.expect_st = true;
                     }
                 }
                 Event::Esc {
@@ -577,11 +633,7 @@ impl Sanitizer {
                     byte,
                 } => {
                     let seq = self.seq.as_mut().expect("in a sequence");
-                    if byte == b'\\' && intermediates.is_empty() {
-                        if !seq.expect_st {
-                            classify_string(seq);
-                        }
-                    } else {
+                    if byte != b'\\' || !intermediates.is_empty() {
                         classify_esc(seq, &intermediates, byte, &mut self.cursor);
                     }
                     seq.known = true;
@@ -643,9 +695,15 @@ impl Sanitizer {
     }
 }
 
-/// Characters a ZWJ or ZWNJ may sit between: non-ASCII letters, marks and emoji.
+/// Characters a ZWJ or ZWNJ may sit between: non-ASCII letters, marks and emoji (with the
+/// selector that made one an emoji, as in 🏳️‍🌈).
 fn joinable(c: char) -> bool {
-    !c.is_ascii() && !c.is_whitespace() && !c.is_control() && deceptive(c).is_none() && !is_tag(c)
+    !c.is_ascii() && !c.is_whitespace() && !c.is_control() && (!ignorable(c) || is_selector(c))
+}
+
+/// Characters a variation selector may follow: anything visible that isn't itself a selector.
+fn selectable(c: char) -> bool {
+    !c.is_whitespace() && !c.is_control() && !ignorable(c)
 }
 
 /// The tag characters after U+1F3F4 in a subdivision flag such as Scotland's: two to six lower
@@ -744,9 +802,6 @@ fn classify_csi(
                 format!("line {line} tried to erase characters"),
             );
         }
-        'S' | 'T' if !private => {
-            seq.note(Weight::Notable, format!("line {line} scrolled the screen"));
-        }
         'm' if !private && params.contains(&8) => {
             seq.note(
                 Weight::Severe,
@@ -754,29 +809,8 @@ fn classify_csi(
             );
         }
         'n' | 'c' | 'x' => seq.note(Weight::Severe, reply_note(line)),
-        't' if !private => {
-            if (11..=21).contains(&param(params, 0, 0)) {
-                seq.note(Weight::Severe, reply_note(line));
-            } else {
-                seq.note(
-                    Weight::Notable,
-                    format!("line {line} sent a window command (CSI t)"),
-                );
-            }
-        }
-        'h' | 'l' if intermediates == b"?" => {
-            for &p in params {
-                match (p, action) {
-                    (47 | 1047 | 1049, 'h') => seq.note(
-                        Weight::Notable,
-                        format!("line {line} switched to the alternate screen"),
-                    ),
-                    (25, 'l') => {
-                        seq.note(Weight::Notable, format!("line {line} hid the cursor"));
-                    }
-                    _ => {}
-                }
-            }
+        't' if !private && (11..=21).contains(&param(params, 0, 0)) => {
+            seq.note(Weight::Severe, reply_note(line));
         }
         _ => {}
     }
@@ -810,10 +844,6 @@ fn reply_note(line: u64) -> String {
 fn classify_esc(seq: &mut Seq, intermediates: &[u8], byte: u8, cursor: &mut Cursor) {
     let line = seq.line;
     match (intermediates, byte) {
-        (b"", b'c') => seq.note(
-            Weight::Notable,
-            format!("line {line} tried to reset the terminal"),
-        ),
         (b"", b'M') => {
             cursor.rows -= 1;
             let t = i64::try_from(line).unwrap_or(i64::MAX) + cursor.rows;
@@ -823,18 +853,6 @@ fn classify_esc(seq: &mut Seq, intermediates: &[u8], byte: u8, cursor: &mut Curs
             );
         }
         (b"", b'Z') => seq.note(Weight::Severe, reply_note(line)),
-        (b"(" | b")" | b"*" | b"+" | b"-" | b"." | b"/", b) if b != b'B' => {
-            seq.note(
-                Weight::Notable,
-                format!("line {line} switched the character set"),
-            );
-        }
-        (b"#", b'8') => {
-            seq.note(
-                Weight::Notable,
-                format!("line {line} filled the screen with the letter E"),
-            );
-        }
         _ => {}
     }
 }
@@ -846,10 +864,6 @@ fn classify_osc(seq: &mut Seq, params: &[Vec<u8>]) {
     let number: Option<u32> = std::str::from_utf8(first).ok().and_then(|s| s.parse().ok());
     let asks = params.iter().skip(1).any(|p| p == b"?");
     match number {
-        Some(0..=2) => seq.note(
-            Weight::Notable,
-            format!("line {line} tried to set the window title"),
-        ),
         Some(52) if get(2) == b"?" => seq.note(
             Weight::Severe,
             format!("line {line} tried to read the clipboard (OSC 52)"),
@@ -870,75 +884,18 @@ fn classify_osc(seq: &mut Seq, params: &[Vec<u8>]) {
                 );
             }
         }
-        Some(4 | 5 | 10..=19 | 104 | 105 | 110..=119) => {
-            if asks {
-                seq.note(Weight::Severe, reply_note(line));
-            } else {
-                seq.note(
-                    Weight::Notable,
-                    format!("line {line} tried to change the terminal's colours"),
-                );
-            }
+        Some(4 | 5 | 10..=19 | 104 | 105 | 110..=119) if asks => {
+            seq.note(Weight::Severe, reply_note(line));
         }
-        Some(1337) => seq.note(
-            Weight::Notable,
-            format!("line {line} sent an iTerm2 command (OSC 1337)"),
-        ),
-        Some(9 | 99 | 777) => {
-            seq.note(
-                Weight::Notable,
-                format!("line {line} tried to post a desktop notification"),
-            );
-        }
-        Some(50) => seq.note(
-            Weight::Notable,
-            format!("line {line} tried to change the font"),
-        ),
-        Some(n) if ![7, 133, 633, 3008].contains(&n) => {
-            seq.note(Weight::Notable, format!("line {line} sent OSC {n}"));
-        }
-        // Shell integration (the working directory, prompt marks) and malformed numbers.
         _ => {}
     }
 }
 
+/// DECRQSS and XTGETTCAP ask the terminal to answer.
 fn classify_dcs(seq: &mut Seq) {
-    let line = seq.line;
     let (intermediates, action) = seq.dcs.clone().unwrap_or_default();
-    if seq.shown.starts_with(b"\x1bPtmux;") {
-        seq.note(
-            Weight::Severe,
-            format!("line {line} tried to pass a sequence through tmux to the outer terminal"),
-        );
-    } else if action == 'q' && (intermediates == b"$" || intermediates == b"+") {
-        seq.note(Weight::Severe, reply_note(line));
-    } else if action == 'q' && intermediates.is_empty() {
-        seq.note(Weight::Notable, format!("line {line} drew a sixel image"));
-    } else {
-        seq.note(
-            Weight::Notable,
-            format!("line {line} sent a device control string (DCS)"),
-        );
-    }
-}
-
-/// `ESC \` ending an APC, PM or SOS string, which the parser passes over silently.
-fn classify_string(seq: &mut Seq) {
-    let line = seq.line;
-    match seq.shown.get(1) {
-        Some(b'_') => seq.note(
-            Weight::Notable,
-            format!(
-                "line {line} sent an application command (APC), such as a kitty graphics image"
-            ),
-        ),
-        Some(b'^' | b'X') => {
-            seq.note(
-                Weight::Notable,
-                format!("line {line} sent a hidden string (PM or SOS)"),
-            );
-        }
-        _ => {}
+    if action == 'q' && (intermediates == b"$" || intermediates == b"+") {
+        seq.note(Weight::Severe, reply_note(seq.line));
     }
 }
 
