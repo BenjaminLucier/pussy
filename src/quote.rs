@@ -14,7 +14,7 @@ fn plain(c: char) -> bool {
 }
 
 /// Characters shown as `$'\NNN'` escapes: controls and invisible Unicode.
-fn special(c: char) -> bool {
+pub(crate) fn special(c: char) -> bool {
     c.is_control() || ignorable(c)
 }
 

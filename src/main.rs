@@ -12,6 +12,7 @@ fn main() -> ExitCode {
     let args = match Args::try_parse() {
         Ok(args) => args,
         Err(e) => {
+            let e = pussy::cli::calm(e);
             let _ = e.print();
             // cat exits 1 on a bad option; --help and --version succeed.
             return ExitCode::from(u8::from(e.use_stderr()));
