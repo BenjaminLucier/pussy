@@ -41,11 +41,25 @@ stderr what it hissed at.
 
 ## Install
 
+**macOS and Linux**, with [Homebrew](https://brew.sh):
+
 ```sh
-cargo install pussy
+brew install BenjaminLucier/tap/pussy
 ```
 
-It needs Rust 1.88 or later.
+**With Rust**, from [crates.io](https://crates.io/crates/pussy). Rust 1.88 or later is needed to
+build it:
+
+```sh
+cargo install --locked pussy
+```
+
+or, with [cargo-binstall](https://github.com/cargo-bins/cargo-binstall), to download a prebuilt
+cat instead of raising one from source (Windows too):
+
+```sh
+cargo binstall pussy
+```
 
 ## What it shows
 
