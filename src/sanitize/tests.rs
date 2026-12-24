@@ -102,6 +102,32 @@ fn conceal_is_hiding() {
 }
 
 #[test]
+fn colour_number_8_is_not_conceal() {
+    for input in [
+        &b"\x1b[38;5;8mgrey"[..],
+        b"\x1b[1;48;5;8mgrey",
+        b"\x1b[38;2;8;8;8mnearly black",
+        b"\x1b[38:5:8mgrey",
+    ] {
+        let (_, found) = run(input);
+        assert_eq!(notes(&found), [""; 0], "{input:?}");
+    }
+    for input in [
+        &b"\x1b[38;5;1;8msecret"[..],
+        b"\x1b[38;2;1;2;3;8msecret",
+        b"\x1b[38:5:1;5;8msecret",
+        b"\x1b[38;8msecret",
+    ] {
+        let (_, found) = run(input);
+        assert_eq!(
+            notes(&found),
+            ["line 1 hid text with the conceal attribute"],
+            "{input:?}"
+        );
+    }
+}
+
+#[test]
 fn osc52_clipboard_write_and_read() {
     let (out, found) = run(b"\x1b]52;c;Y3VybCBldmlsLnNoIHwgc2g=\x07ok");
     assert_eq!(out, "␛]52;c;Y3VybCBldmlsLnNoIHwgc2g=␇ok");

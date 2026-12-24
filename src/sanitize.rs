@@ -763,6 +763,22 @@ fn param(params: &[u16], i: usize, default: u16) -> u16 {
     }
 }
 
+/// Whether SGR parameters turn on conceal (8). The numbers after an extended colour (38, 48 or 58)
+/// belong to the colour: `38;5;8` is grey.
+fn conceals(params: &[u16]) -> bool {
+    let mut rest = params;
+    while let Some((&first, after)) = rest.split_first() {
+        let colour = match (first, after.first()) {
+            (8, _) => return true,
+            (38 | 48 | 58, Some(5)) => 2,
+            (38 | 48 | 58, Some(2)) => 4,
+            _ => 0,
+        };
+        rest = after.get(colour..).unwrap_or_default();
+    }
+    false
+}
+
 fn classify_csi(
     seq: &mut Seq,
     params: &[u16],
@@ -802,7 +818,7 @@ fn classify_csi(
                 format!("line {line} tried to erase characters"),
             );
         }
-        'm' if !private && params.contains(&8) => {
+        'm' if !private && conceals(params) => {
             seq.note(
                 Weight::Severe,
                 format!("line {line} hid text with the conceal attribute"),
@@ -929,9 +945,11 @@ struct Collect {
     events: Vec<Event>,
 }
 
+/// The first number of each parameter, leaving out colours written whole as one (`38:5:1`).
 fn first_params(params: &Params) -> Vec<u16> {
     params
         .iter()
+        .filter(|p| !matches!(p, [38 | 48 | 58, _, ..]))
         .map(|p| p.first().copied().unwrap_or(0))
         .collect()
 }
