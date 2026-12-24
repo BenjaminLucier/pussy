@@ -246,6 +246,32 @@ fn an_error_message_already_ends_the_line() {
 }
 
 #[test]
+fn an_error_message_starts_on_its_own_line() {
+    let dir = tempfile::tempdir().unwrap();
+    let open = write(dir.path(), "open", b"open");
+    let closed = write(dir.path(), "closed", b"closed\n");
+    let bin = write(dir.path(), "bin", b"\0");
+    let missing = dir.path().join("missing");
+    for other in [&missing, &bin] {
+        let drawn = screen(&[], &[&open, other, other]);
+        assert!(drawn.starts_with("open\npussy: "), "{drawn:?}");
+        assert_eq!(drawn.lines().count(), 3, "{drawn:?}");
+        let drawn = screen(&[], &[&closed, other]);
+        assert!(drawn.starts_with("closed\npussy: "), "{drawn:?}");
+    }
+
+    let logged = Env {
+        stderr_terminal: false,
+        ..TERMINAL
+    };
+    for env in [&logged, &PIPE] {
+        let r = run(env, &[], &[&open, &missing]);
+        assert_eq!(r.stdout, "open");
+        assert!(r.stderr.starts_with("pussy: "), "{:?}", r.stderr);
+    }
+}
+
+#[test]
 fn the_new_line_is_only_for_a_summary_on_the_same_terminal() {
     let dir = tempfile::tempdir().unwrap();
     let tricky = write(dir.path(), "tricky", b"\x07end");

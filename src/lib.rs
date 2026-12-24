@@ -36,7 +36,7 @@ pub const HUGE: u64 = 32 * 1024 * 1024;
 pub struct Env {
     /// Standard output is a terminal: neutralise unless `--trust`.
     pub terminal: bool,
-    /// Standard error is a terminal: with `terminal`, a summary must not join unfinished text.
+    /// Standard error is a terminal: with `terminal`, a message must not join unfinished text.
     pub stderr_terminal: bool,
     /// Style what is neutralised (dim and reverse video); off when `NO_COLOR` is set.
     pub color: bool,
@@ -204,6 +204,7 @@ pub fn run(args: &Args, env: &Env, stdout: &mut impl Write, stderr: &mut impl Wr
         buffer: vec![0; BUFFER],
         sanitized: Vec::new(),
         formatted: Vec::new(),
+        one_screen: env.terminal && env.stderr_terminal,
         mid_line: false,
     };
 
@@ -261,10 +262,8 @@ pub fn run(args: &Args, env: &Env, stdout: &mut impl Write, stderr: &mut impl Wr
         return write_failure(&e, stderr);
     }
 
-    if !args.quiet {
-        if printer.mid_line && env.terminal && env.stderr_terminal && !reports.is_empty() {
-            let _ = writeln!(stderr);
-        }
+    if !args.quiet && !reports.is_empty() {
+        printer.end_line(stderr);
         summarise(&reports, names.len() > 1, mode, env, stderr);
     }
     if env.terminal {
@@ -315,6 +314,8 @@ struct Printer<'a> {
     buffer: Vec<u8>,
     sanitized: Vec<u8>,
     formatted: Vec<u8>,
+    /// Standard output and standard error share a terminal, so a message can land on text.
+    one_screen: bool,
     /// The last thing written was text that hasn't ended its line.
     mid_line: bool,
 }
@@ -406,8 +407,15 @@ impl Printer<'_> {
     }
 
     fn complain(&mut self, stderr: &mut impl Write, message: &str) {
+        self.end_line(stderr);
         let _ = writeln!(stderr, "pussy: {message}");
-        self.mid_line = false;
+    }
+
+    /// Ends the line that text left unfinished, so that a message starts on its own.
+    fn end_line(&mut self, stderr: &mut impl Write) {
+        if std::mem::take(&mut self.mid_line) && self.one_screen {
+            let _ = writeln!(stderr);
+        }
     }
 }
 
@@ -538,6 +546,7 @@ mod tests {
             buffer: vec![0; BUFFER],
             sanitized: Vec::new(),
             formatted: Vec::new(),
+            one_screen: false,
             mid_line: false,
         };
         let mut input = Input::open(path.as_os_str()).unwrap();
