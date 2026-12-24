@@ -1,6 +1,8 @@
 //! The one-line summary of what was neutralised, e.g.
 //! `2 escape sequences (line 3 tried to erase line 2), 1 bidi control (line 14)`.
 
+use std::collections::HashSet;
+
 use crate::sanitize::{Finding, Group, Note, Weight};
 
 /// How many notes each group shows before saying how many more there are.
@@ -35,24 +37,24 @@ fn details(found: &[&Finding]) -> String {
         .iter()
         .flat_map(|f| f.notes.iter().map(move |n| (f.line, n)))
         .collect();
+    let worse: HashSet<u64> = all
+        .iter()
+        .filter(|(_, note)| note.weight > Weight::Move)
+        .map(|&(line, _)| line)
+        .collect();
     // A cursor move is only worth saying when its line did nothing worse.
     let mut notes: Vec<&Note> = all
         .iter()
-        .filter(|(line, note)| {
-            note.weight > Weight::Move
-                || !all
-                    .iter()
-                    .any(|(l, other)| l == line && other.weight > Weight::Move)
-        })
+        .filter(|(line, note)| note.weight > Weight::Move || !worse.contains(line))
         .map(|(_, note)| *note)
         .collect();
     notes.sort_by_key(|note| std::cmp::Reverse(note.weight));
-    let mut texts: Vec<&str> = Vec::new();
-    for note in notes {
-        if !texts.contains(&note.text.as_str()) {
-            texts.push(&note.text);
-        }
-    }
+    let mut seen = HashSet::new();
+    let texts: Vec<&str> = notes
+        .iter()
+        .map(|note| note.text.as_str())
+        .filter(|&text| seen.insert(text))
+        .collect();
 
     let mut parts: Vec<String> = texts
         .iter()
@@ -65,10 +67,10 @@ fn details(found: &[&Finding]) -> String {
 
     // Plain line numbers, leaving out lines a note already names (an OSC 8 link's closing
     // sequence is on the line that opened it).
-    let has_note = |line: u64| found.iter().any(|f| f.line == line && !f.notes.is_empty());
+    let explained: HashSet<u64> = all.iter().map(|&(line, _)| line).collect();
     let mut lines: Vec<u64> = found
         .iter()
-        .filter(|f| f.notes.is_empty() && !has_note(f.line))
+        .filter(|f| f.notes.is_empty() && !explained.contains(&f.line))
         .map(|f| f.line)
         .collect();
     lines.sort_unstable();
@@ -154,6 +156,24 @@ mod tests {
             .map(|&l| finding(Group::Bidi, l, &[]))
             .collect();
         assert_eq!(describe(&found).unwrap(), "2 bidi controls (lines 4 and 7)");
+    }
+
+    #[test]
+    fn a_long_log_is_described_in_reasonable_time() {
+        let started = std::time::Instant::now();
+        let mut found = Vec::new();
+        for line in 1..=100_000 {
+            let moved = format!("line {line} moved the cursor");
+            found.push(finding(Group::Escape, line, &[(Weight::Move, &moved)]));
+            found.push(finding(Group::Bidi, line, &[]));
+        }
+        assert_eq!(
+            describe(&found).unwrap(),
+            "100000 escape sequences (line 1 moved the cursor, line 2 moved the cursor, \
+             line 3 moved the cursor, 99997 more), \
+             100000 bidi controls (lines 1, 2, 3 and 99997 more)"
+        );
+        assert!(started.elapsed().as_secs() < 10, "{:?}", started.elapsed());
     }
 
     #[test]
