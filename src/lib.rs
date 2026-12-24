@@ -434,7 +434,6 @@ fn write_failure(e: &io::Error, stderr: &mut impl Write) -> u8 {
     1
 }
 
-/// An I/O error as cat words it: the system's message without Rust's " (os error N)".
 /// Like [`describe_io`], but says "Is a directory" for a directory on Windows too, where opening
 /// one fails with "Access is denied".
 fn describe_open(name: &OsStr, e: &io::Error) -> String {

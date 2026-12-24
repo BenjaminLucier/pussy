@@ -1,8 +1,8 @@
 //! Piped output is byte for byte what the system's cat writes, over the fixture corpus.
 //!
 //! The reference is GNU cat when available (`gcat` from Homebrew's coreutils, `gnucat` on
-//! Ubuntu 26.04, or `cat`), which covers every flag and multi-file state. Otherwise it is BSD cat (macOS),
-//! compared on the flags the two share, one file at a time (BSD numbers each file from 1).
+//! Ubuntu 26.04, or `cat`), which covers every flag and multi-file state. Otherwise it is BSD cat
+//! (macOS), compared on the flags the two share, one file at a time (BSD numbers each file from 1).
 
 mod common;
 
