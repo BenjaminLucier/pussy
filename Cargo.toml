@@ -1,6 +1,6 @@
 [package]
 name = "pussy"
-version = "0.0.3"
+version = "0.0.4"
 edition = "2024"
 rust-version = "1.88"
 description = "A toy cat in Rust that looks before it leaps: exact in a pipe, and on a terminal it shows the escape sequences and invisible Unicode cat would pass through"
