@@ -330,8 +330,8 @@ pub(crate) fn ago(seconds: u64) -> String {
 
 /// Reads the memory file: `Ok(None)` when the cat is still a stray.
 pub(crate) fn recall(path: &Path, now: u64) -> io::Result<Option<Cat>> {
-    match std::fs::read_to_string(path) {
-        Ok(text) => Ok(Some(Cat::parse(&text, now))),
+    match std::fs::read(path) {
+        Ok(bytes) => Ok(Some(Cat::parse(&String::from_utf8_lossy(&bytes), now))),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(e),
     }
@@ -398,6 +398,16 @@ mod tests {
         assert_eq!(c.files, 7);
         assert_eq!(c.fed, Cat::adopt(T).fed);
         assert!(c.hissed.is_empty(), "a hiss from 1970 is long forgotten");
+    }
+
+    #[test]
+    fn memory_that_isnt_utf8_is_partly_forgotten_too() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("cat");
+        std::fs::write(&path, b"fed=\xff\xfe\nfiles=212\n").unwrap();
+        let c = recall(&path, T).unwrap().unwrap();
+        assert_eq!(c.files, 212);
+        assert_eq!(c.fed, Cat::adopt(T).fed);
     }
 
     #[test]
