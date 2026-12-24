@@ -15,6 +15,7 @@ use pussy::{Args, Env};
 fn env(terminal: bool) -> Env {
     Env {
         terminal,
+        stderr_terminal: terminal,
         color: false,
         output: None,
         mischief: false,
