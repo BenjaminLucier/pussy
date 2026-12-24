@@ -1,10 +1,12 @@
 //! Command-line arguments: GNU cat's flags plus pussy's own.
 
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 
+use clap::error::{ContextKind, ContextValue};
 use clap::{ArgAction, Parser};
 
 use crate::format::Options;
+use crate::quote::{quote, special};
 
 /// What `--version` prints after the name (`-V` prints the bare version).
 const LONG_VERSION: &str = concat!(
@@ -135,6 +137,32 @@ impl Args {
     }
 }
 
+/// Quotes the arguments `error` repeats when they hold anything a terminal would act on, as file
+/// names are: `pussy *` hands over whatever the files are called.
+pub fn calm(mut error: clap::Error) -> clap::Error {
+    let hostile: Vec<(ContextKind, ContextValue)> = error
+        .context()
+        .filter_map(|(kind, value)| {
+            let quoted = match value {
+                ContextValue::String(s) if s.contains(special) => {
+                    ContextValue::String(quote(OsStr::new(s)))
+                }
+                _ => return None,
+            };
+            Some((kind, quoted))
+        })
+        .collect();
+    if hostile.is_empty() {
+        return error;
+    }
+    for (kind, value) in hostile {
+        error.insert(kind, value);
+    }
+    // The tip repeats the argument inside text clap has already styled.
+    error.remove(ContextKind::Suggested);
+    error
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -172,6 +200,29 @@ mod tests {
     fn no_color_flag() {
         assert!(parse(&["--no-color", "file"]).no_color());
         assert_eq!(parse(&["--no-color", "file"]).files, ["file"]);
+    }
+
+    #[test]
+    fn a_hostile_argument_is_shown_not_obeyed() {
+        for hostile in [
+            "--\x1b]0;pwned\x07",
+            "--\u{202E}gpj",
+            "--check=\x1b[2J",
+            "--no-color\r",
+        ] {
+            let e = Args::try_parse_from(["pussy", hostile]).unwrap_err();
+            let shown = calm(e).render().ansi().to_string();
+            assert!(shown.contains("$'\\"), "{shown:?}");
+            assert!(
+                !shown.contains(['\r', '\x07', '\u{202E}'])
+                    && !shown.contains("\x1b]")
+                    && !shown.contains("\x1b[2J"),
+                "{shown:?}"
+            );
+        }
+        let e = Args::try_parse_from(["pussy", "-z"]).unwrap_err();
+        let before = e.render().to_string();
+        assert_eq!(calm(e).render().to_string(), before);
     }
 
     #[test]
