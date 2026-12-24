@@ -8,6 +8,22 @@ const MAX_NOTES: usize = 3;
 /// How many plain line numbers each group lists.
 const MAX_LINES: usize = 3;
 
+/// Adds `more` to `findings`, counting repeats of the same thing on the same line as one finding,
+/// so a huge line of them doesn't fill the memory.
+pub(crate) fn gather(findings: &mut Vec<Finding>, more: Vec<Finding>) {
+    for finding in more {
+        match findings.last_mut() {
+            Some(last)
+                if (last.group, last.line) == (finding.group, finding.line)
+                    && last.notes == finding.notes =>
+            {
+                last.count += finding.count;
+            }
+            _ => findings.push(finding),
+        }
+    }
+}
+
 /// Describes `findings`, or `None` when there are none.
 pub(crate) fn describe(findings: &[Finding]) -> Option<String> {
     let parts: Vec<String> = Group::ALL

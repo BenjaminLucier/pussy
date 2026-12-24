@@ -307,6 +307,11 @@ impl Sanitizer {
             self.pending_cr = false;
             self.control(b'\r', out);
         }
+        self.take_findings()
+    }
+
+    /// What was found since the last call.
+    pub(crate) fn take_findings(&mut self) -> Vec<Finding> {
         std::mem::take(&mut self.findings)
     }
 
