@@ -2,6 +2,7 @@
 
 [![CI](https://github.com/BenjaminLucier/pussy/actions/workflows/ci.yml/badge.svg)](https://github.com/BenjaminLucier/pussy/actions/workflows/ci.yml)
 [![crates.io](https://img.shields.io/crates/v/pussy.svg)](https://crates.io/crates/pussy)
+[![GitHub release](https://img.shields.io/github/v/release/BenjaminLucier/pussy)](https://github.com/BenjaminLucier/pussy/releases/latest)
 [![MSRV](https://img.shields.io/crates/msrv/pussy)](https://blog.rust-lang.org/releases/)
 [![License](https://img.shields.io/crates/l/pussy.svg)](#license)
 
