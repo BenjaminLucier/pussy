@@ -72,6 +72,18 @@ fn erase_previous_line_is_explained() {
 }
 
 #[test]
+fn reverse_index_is_worded_like_cursor_up() {
+    let (_, found) = run(b"\x1bM\n\x1bM");
+    assert_eq!(
+        notes(&found),
+        [
+            "line 1 moved the cursor above the file",
+            "line 2 moved the cursor up to line 1"
+        ]
+    );
+}
+
+#[test]
 fn clear_screen_and_cursor_home() {
     let (out, found) = run(b"\x1b[H\x1b[2Jfresh");
     assert_eq!(out, "␛[H␛[2Jfresh");

@@ -794,17 +794,10 @@ fn classify_csi(
     let line = seq.line;
     let private = !intermediates.is_empty();
     let n = i64::from(param(params, 0, 1));
-    let target = |cursor: &Cursor| i64::try_from(line).unwrap_or(i64::MAX) + cursor.rows;
     match action {
         'A' | 'F' if !private => {
             cursor.rows -= n;
-            let t = target(cursor);
-            let text = if t >= 1 {
-                format!("line {line} moved the cursor up to line {t}")
-            } else {
-                format!("line {line} moved the cursor above the file")
-            };
-            seq.note(Weight::Move, text);
+            seq.note(Weight::Move, moved_up_note(line, cursor));
         }
         'B' | 'E' | 'e' if !private => cursor.rows += n,
         'H' | 'f' | 'd' if !private => {
@@ -858,6 +851,15 @@ fn classify_erase(seq: &mut Seq, mode: u16, action: char, cursor: &Cursor) {
     seq.note(Weight::Severe, text);
 }
 
+fn moved_up_note(line: u64, cursor: &Cursor) -> String {
+    let target = i64::try_from(line).unwrap_or(i64::MAX) + cursor.rows;
+    if target >= 1 {
+        format!("line {line} moved the cursor up to line {target}")
+    } else {
+        format!("line {line} moved the cursor above the file")
+    }
+}
+
 fn reply_note(line: u64) -> String {
     format!("line {line} asked the terminal for a reply, which would arrive as typed input")
 }
@@ -867,11 +869,7 @@ fn classify_esc(seq: &mut Seq, intermediates: &[u8], byte: u8, cursor: &mut Curs
     match (intermediates, byte) {
         (b"", b'M') => {
             cursor.rows -= 1;
-            let t = i64::try_from(line).unwrap_or(i64::MAX) + cursor.rows;
-            seq.note(
-                Weight::Move,
-                format!("line {line} moved the cursor up to line {t}"),
-            );
+            seq.note(Weight::Move, moved_up_note(line, cursor));
         }
         (b"", b'Z') => seq.note(Weight::Severe, reply_note(line)),
         _ => {}
