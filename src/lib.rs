@@ -29,9 +29,15 @@ pub const HUGE: u64 = 32 * 1024 * 1024;
 
 /// What `run` needs to know about the process it runs in.
 #[derive(Debug, Clone, Default)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent facts about the process"
+)]
 pub struct Env {
     /// Standard output is a terminal: neutralise unless `--trust`.
     pub terminal: bool,
+    /// Standard error is a terminal: with `terminal`, a summary must not join unfinished text.
+    pub stderr_terminal: bool,
     /// Style what is neutralised (dim and reverse video); off when `NO_COLOR` is set.
     pub color: bool,
     /// Standard output is this regular file, for the "input file is output file" check.
@@ -198,6 +204,7 @@ pub fn run(args: &Args, env: &Env, stdout: &mut impl Write, stderr: &mut impl Wr
         buffer: vec![0; BUFFER],
         sanitized: Vec::new(),
         formatted: Vec::new(),
+        mid_line: false,
     };
 
     // On a terminal, errors come from a grumpy cat; anywhere else they read exactly like cat's.
@@ -210,11 +217,8 @@ pub fn run(args: &Args, env: &Env, stdout: &mut impl Write, stderr: &mut impl Wr
         let mut input = match Input::open(name) {
             Ok(input) => input,
             Err(e) => {
-                let _ = writeln!(
-                    stderr,
-                    "pussy: {grumpy}{shown}: {}",
-                    describe_open(name, &e)
-                );
+                let why = describe_open(name, &e);
+                printer.complain(stderr, &format!("{grumpy}{shown}: {why}"));
                 failed = true;
                 continue;
             }
@@ -226,7 +230,10 @@ pub fn run(args: &Args, env: &Env, stdout: &mut impl Write, stderr: &mut impl Wr
             && FileId::of(m) == Some(output)
             && input.position() < m.len()
         {
-            let _ = writeln!(stderr, "pussy: {grumpy}{shown}: input file is output file");
+            printer.complain(
+                stderr,
+                &format!("{grumpy}{shown}: input file is output file"),
+            );
             failed = true;
             continue;
         }
@@ -239,10 +246,10 @@ pub fn run(args: &Args, env: &Env, stdout: &mut impl Write, stderr: &mut impl Wr
                 }
             }
             Ok(Outcome::Refused(why)) => {
-                let _ = writeln!(stderr, "pussy: {shown}: 😼 {why}");
+                printer.complain(stderr, &format!("{shown}: 😼 {why}"));
             }
             Err(Failure::Read(e)) => {
-                let _ = writeln!(stderr, "pussy: {grumpy}{shown}: {}", describe_io(&e));
+                printer.complain(stderr, &format!("{grumpy}{shown}: {}", describe_io(&e)));
                 failed = true;
             }
             Err(Failure::Write(e)) => return write_failure(&e, stderr),
@@ -255,6 +262,9 @@ pub fn run(args: &Args, env: &Env, stdout: &mut impl Write, stderr: &mut impl Wr
     }
 
     if !args.quiet {
+        if printer.mid_line && env.terminal && env.stderr_terminal && !reports.is_empty() {
+            let _ = writeln!(stderr);
+        }
         summarise(&reports, names.len() > 1, mode, env, stderr);
     }
     if env.terminal {
@@ -305,6 +315,8 @@ struct Printer<'a> {
     buffer: Vec<u8>,
     sanitized: Vec<u8>,
     formatted: Vec<u8>,
+    /// The last thing written was text that hasn't ended its line.
+    mid_line: bool,
 }
 
 impl Printer<'_> {
@@ -366,7 +378,7 @@ impl Printer<'_> {
                     self.formatter.push(&self.sanitized, &mut self.formatted);
                 }
             }
-            write(out, &self.formatted)?;
+            self.write_formatted(out)?;
             report::gather(&mut findings, sanitizer.take_findings());
         }
         self.sanitized.clear();
@@ -374,13 +386,28 @@ impl Printer<'_> {
         report::gather(&mut findings, sanitizer.finish(&mut self.sanitized));
         if matches!(self.mode, Mode::Safe { .. }) && !options.show_nonprinting {
             self.formatter.push(&self.sanitized, &mut self.formatted);
-            write(out, &self.formatted)?;
+            self.write_formatted(out)?;
         }
         Ok(Outcome::Done(if self.mode == Mode::Raw {
             Vec::new()
         } else {
             findings
         }))
+    }
+
+    /// Writes and flushes, so output streams as it is read (`tail -f log | pussy`).
+    fn write_formatted(&mut self, out: &mut impl Write) -> Result<(), Failure> {
+        if let Some(&last) = self.formatted.last() {
+            self.mid_line = last != b'\n';
+        }
+        out.write_all(&self.formatted)
+            .and_then(|()| out.flush())
+            .map_err(Failure::Write)
+    }
+
+    fn complain(&mut self, stderr: &mut impl Write, message: &str) {
+        let _ = writeln!(stderr, "pussy: {message}");
+        self.mid_line = false;
     }
 }
 
@@ -416,13 +443,6 @@ fn read(input: &mut Input, buffer: &mut [u8]) -> io::Result<usize> {
             other => return other,
         }
     }
-}
-
-/// Writes and flushes, so output streams as it is read (`tail -f log | pussy`).
-fn write(out: &mut impl Write, bytes: &[u8]) -> Result<(), Failure> {
-    out.write_all(bytes)
-        .and_then(|()| out.flush())
-        .map_err(Failure::Write)
 }
 
 /// A closed pipe ends quietly, as cat ends when SIGPIPE kills it (status 141 in the shell).
@@ -518,6 +538,7 @@ mod tests {
             buffer: vec![0; BUFFER],
             sanitized: Vec::new(),
             formatted: Vec::new(),
+            mid_line: false,
         };
         let mut input = Input::open(path.as_os_str()).unwrap();
         let Ok(Outcome::Done(found)) = printer.print(&mut input, None, "x", &mut io::sink()) else {

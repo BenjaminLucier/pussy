@@ -3,7 +3,9 @@
 
 mod common;
 
+use std::cell::RefCell;
 use std::ffi::OsString;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -12,6 +14,7 @@ use pussy::{Args, Env};
 
 const TERMINAL: Env = Env {
     terminal: true,
+    stderr_terminal: true,
     color: false,
     output: None,
     mischief: false,
@@ -19,6 +22,7 @@ const TERMINAL: Env = Env {
 };
 const PIPE: Env = Env {
     terminal: false,
+    stderr_terminal: false,
     color: false,
     output: None,
     mischief: false,
@@ -31,11 +35,15 @@ struct Run {
     stderr: String,
 }
 
-fn run(env: &Env, flags: &[&str], files: &[&Path]) -> Run {
+fn parse(flags: &[&str], files: &[&Path]) -> Args {
     let command_line = std::iter::once(OsString::from("pussy"))
         .chain(flags.iter().map(OsString::from))
         .chain(files.iter().map(|f| f.as_os_str().to_owned()));
-    let args = Args::try_parse_from(command_line).expect("valid arguments");
+    Args::try_parse_from(command_line).expect("valid arguments")
+}
+
+fn run(env: &Env, flags: &[&str], files: &[&Path]) -> Run {
+    let args = parse(flags, files);
     let (mut out, mut err) = (Vec::new(), Vec::new());
     let code = pussy::run(&args, env, &mut out, &mut err);
     Run {
@@ -43,6 +51,30 @@ fn run(env: &Env, flags: &[&str], files: &[&Path]) -> Run {
         stdout: String::from_utf8_lossy(&out).into_owned(),
         stderr: String::from_utf8_lossy(&err).into_owned(),
     }
+}
+
+/// One screen that standard output and standard error both draw on, in the order they write.
+struct Screen<'a>(&'a RefCell<Vec<u8>>);
+
+impl Write for Screen<'_> {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        self.0.borrow_mut().write(buf)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+fn screen(flags: &[&str], files: &[&Path]) -> String {
+    let drawn = RefCell::new(Vec::new());
+    pussy::run(
+        &parse(flags, files),
+        &TERMINAL,
+        &mut Screen(&drawn),
+        &mut Screen(&drawn),
+    );
+    String::from_utf8(drawn.into_inner()).unwrap()
 }
 
 fn write(dir: &Path, name: &str, bytes: &[u8]) -> PathBuf {
@@ -157,6 +189,93 @@ fn several_files_name_each_summary() {
         r.stderr,
         format!("pussy: '{name}': 🙀 hissed at 1 invisible character (line 1)\n")
     );
+}
+
+const HISS: &str = "pussy: 🙀 hissed at 1";
+
+#[test]
+fn the_summary_starts_on_its_own_line() {
+    let dir = tempfile::tempdir().unwrap();
+    let cases: [(&[&str], &[u8], &str); 7] = [
+        (&[], b"\x07end", "␇end\n"),
+        (&[], b"\x07end\n", "␇end\n"),
+        (&[], b"end\x1b[2K", "end␛[2K\n"),
+        (&[], b"end\x1b[2", "end␛[2\n"),
+        (&[], b"end\r", "end␍\n"),
+        (&["-v"], b"end\r", "end^M\n"),
+        (&["-E"], b"\x07end\n", "␇end$\n"),
+    ];
+    for (flags, bytes, text) in cases {
+        let file = write(dir.path(), "f", bytes);
+        let drawn = screen(flags, &[&file]);
+        assert!(
+            drawn.starts_with(&format!("{text}{HISS}")),
+            "{flags:?} {bytes:?}: {drawn:?}"
+        );
+    }
+}
+
+#[test]
+fn several_summaries_share_one_new_line() {
+    let dir = tempfile::tempdir().unwrap();
+    let open = write(dir.path(), "open", b"\x07open");
+    let closed = write(dir.path(), "closed", b"\x07closed\n");
+    let empty = write(dir.path(), "empty", b"");
+
+    let drawn = screen(&[], &[&closed, &open, &empty]);
+    let lines: Vec<&str> = drawn.lines().collect();
+    assert_eq!(lines[..2], ["␇closed", "␇open"], "{drawn:?}");
+    assert_eq!(lines.len(), 4, "{drawn:?}");
+    assert!(lines[2..].iter().all(|l| l.starts_with("pussy: ")));
+
+    let drawn = screen(&[], &[&open, &closed]);
+    assert!(drawn.starts_with("␇open␇closed\npussy: "), "{drawn:?}");
+}
+
+#[test]
+fn an_error_message_already_ends_the_line() {
+    let dir = tempfile::tempdir().unwrap();
+    let open = write(dir.path(), "open", b"\x07open");
+    let bin = write(dir.path(), "bin", b"\0");
+    let missing = dir.path().join("missing");
+    for other in [&missing, &bin] {
+        let drawn = screen(&[], &[&open, other]);
+        assert!(!drawn.contains("\n\n"), "{drawn:?}");
+        assert!(drawn.lines().last().unwrap().contains("🙀 hissed at 1"));
+    }
+}
+
+#[test]
+fn the_new_line_is_only_for_a_summary_on_the_same_terminal() {
+    let dir = tempfile::tempdir().unwrap();
+    let tricky = write(dir.path(), "tricky", b"\x07end");
+    let plain = write(dir.path(), "plain", b"end");
+
+    let r = run(&TERMINAL, &[], &[&tricky]);
+    assert_eq!(r.stdout, "␇end");
+
+    let logged = Env {
+        stderr_terminal: false,
+        ..TERMINAL
+    };
+    let r = run(&logged, &[], &[&tricky]);
+    assert_eq!(r.stdout, "␇end");
+    assert!(r.stderr.starts_with(HISS), "{:?}", r.stderr);
+
+    let piped = Env {
+        stderr_terminal: true,
+        ..PIPE
+    };
+    let r = run(&piped, &["--clean"], &[&tricky]);
+    assert_eq!(r.stdout, "␇end");
+    assert!(r.stderr.starts_with(HISS), "{:?}", r.stderr);
+    let r = run(&piped, &[], &[&tricky]);
+    assert_eq!((r.stdout.as_str(), r.stderr.as_str()), ("\x07end", ""));
+
+    assert_eq!(screen(&[], &[&plain]), "end");
+    assert_eq!(screen(&["--quiet"], &[&tricky]), "␇end");
+    assert_eq!(screen(&["--trust"], &[&tricky]), "\x07end");
+    assert!(screen(&["--check"], &[&tricky]).starts_with("pussy: 🙀 coughed up"));
 }
 
 #[test]

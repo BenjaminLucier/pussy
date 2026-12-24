@@ -21,6 +21,7 @@ fn main() -> ExitCode {
     let terminal = io::stdout().is_terminal();
     let env = Env {
         terminal,
+        stderr_terminal: io::stderr().is_terminal(),
         color: !args.no_color(),
         output: if terminal { None } else { FileId::of_stdout() },
         // A random number without a dependency: each process gets fresh random hash keys.
