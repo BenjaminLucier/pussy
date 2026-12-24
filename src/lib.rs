@@ -329,6 +329,7 @@ impl Printer<'_> {
         }
 
         let mut sanitizer = Sanitizer::new(self.style);
+        let mut findings = Vec::new();
         let mut first = true;
         loop {
             let n = read(input, &mut self.buffer).map_err(Failure::Read)?;
@@ -366,10 +367,11 @@ impl Printer<'_> {
                 }
             }
             write(out, &self.formatted)?;
+            report::gather(&mut findings, sanitizer.take_findings());
         }
         self.sanitized.clear();
         self.formatted.clear();
-        let findings = sanitizer.finish(&mut self.sanitized);
+        report::gather(&mut findings, sanitizer.finish(&mut self.sanitized));
         if matches!(self.mode, Mode::Safe { .. }) && !options.show_nonprinting {
             self.formatter.push(&self.sanitized, &mut self.formatted);
             write(out, &self.formatted)?;
@@ -500,6 +502,30 @@ mod tests {
         let dir = std::env::temp_dir();
         let denied = io::Error::from(io::ErrorKind::PermissionDenied);
         assert_eq!(describe_open(dir.as_os_str(), &denied), "Is a directory");
+    }
+
+    #[test]
+    fn a_line_of_backspaces_is_one_finding() {
+        const COUNT: usize = 3 * BUFFER + 1;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("backspaces");
+        std::fs::write(&path, vec![0x08; COUNT]).unwrap();
+        let args = <Args as clap::Parser>::parse_from(["pussy", "--clean"]);
+        let mut printer = Printer {
+            mode: Mode::Safe { terminal: false },
+            args: &args,
+            style: false,
+            formatter: Formatter::new(args.format_options()),
+            buffer: vec![0; BUFFER],
+            sanitized: Vec::new(),
+            formatted: Vec::new(),
+        };
+        let mut input = Input::open(path.as_os_str()).unwrap();
+        let Ok(Outcome::Done(found)) = printer.print(&mut input, None, "x", &mut io::sink()) else {
+            panic!("not printed");
+        };
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].count, COUNT as u64);
     }
 
     #[test]
